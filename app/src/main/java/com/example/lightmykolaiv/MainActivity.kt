@@ -58,9 +58,11 @@ enum class AppTheme {LIGHT, DARK, AUTO}
 val AppGreen = Color(0xFF00B862)  // Зелений (Світло є) - фон карточки ON
 val AppRed = Color(0xFFF0283C)    // Червоний (Відключено) - фон карточки OFF
 val AppYellow = Color(0xFFE88A1A) // Бурштиновий (Можливо) - фон карточки MAYBE
+val AppPossibleOutage = Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе) - фон карточки POSSIBLE_OUTAGE
 val SegmentGreen = Color(0xFF00D26A)  // Зелений сегмент шкали (ON)
 val SegmentRed = Color(0xFFF0283C)    // Червоний сегмент шкали (OFF)
 val SegmentYellow = Color(0xFFFFC107) // Жовтий сегмент шкали (MAYBE)
+val SegmentPossibleOutage = Color(0xFFFFF176) // Світло-жовтий сегмент шкали (POSSIBLE_OUTAGE)
 val AppWhite = Color(0xFFFFFFFF)
 val AppBackground = Color(0xFFF8F9FA)
 val TextGray = Color(0xFF9E9E9E)
@@ -151,6 +153,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
     val selectedSubGroup by viewModel.selectedSubGroup.collectAsState()
     val selectedDay by viewModel.selectedDay.collectAsState()
     val schedule by viewModel.schedule.collectAsState()
+    val emergencyOutages by viewModel.emergencyOutages.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
     val currentTime by viewModel.currentTime.collectAsState()
     val queueKey by viewModel.currentQueueKey.collectAsState(initial = "1.1")
@@ -190,6 +193,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
         PowerStatus.ON -> AppGreen
         PowerStatus.OFF -> AppRed
         PowerStatus.MAYBE -> AppYellow
+        PowerStatus.POSSIBLE_OUTAGE -> AppPossibleOutage
     }
 
     val animatedStatusColor by animateColorAsState(
@@ -265,6 +269,17 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                         lastUpdatedTime = lastUpdatedTime
                     )
 
+                    AnimatedVisibility(
+                        visible = emergencyOutages.hasActiveOutages,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        EmergencyAlertBanner(
+                            emergencyOutages = emergencyOutages,
+                            isDark = isDark
+                        )
+                    }
+
                     // В селекторы и графики тоже нужно передать параметры темы или использовать cardColor
                     GroupSelectors(
                         selectedGroup,
@@ -301,6 +316,11 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                         isToday = (selectedDay == SelectedDay.TODAY),
                         dayTitle = dayTitle,
                         onRefresh = { viewModel.refreshSchedule() }
+                    )
+
+                    EmergencyOutagesCard(
+                        emergencyOutages = emergencyOutages,
+                        isDark = isDark
                     )
 
                     InfoCard(
@@ -630,7 +650,7 @@ fun StatusCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(300.dp) // Немного увеличили высоту для комфортного размещения
+            .height(316.dp)
             .shadow(12.dp, RoundedCornerShape(40.dp)),
         shape = RoundedCornerShape(40.dp),
         colors = CardDefaults.cardColors(containerColor = bgColor)
@@ -638,7 +658,7 @@ fun StatusCard(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(28.dp),
+                .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // ВЕРХНЯЯ ПАНЕЛЬ (Очередь и Время обновления)
@@ -671,23 +691,33 @@ fun StatusCard(
                 }
             }
 
-            // УВЕЛИЧЕННЫЙ ОТСТУП, чтобы текст не налезал на верх
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
 
-            // ЦЕНТРАЛЬНЫЙ БЛОК
-            Text(
-                text = when (status) {
-                    PowerStatus.ON -> "СВІТЛО Є"
-                    PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-                    PowerStatus.MAYBE -> "МОЖЛИВО"
-                },
-                fontSize = 42.sp,
-                fontWeight = FontWeight.Black,
-                style = androidx.compose.ui.text.TextStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
-                color = Color.White
-            )
+            // ЦЕНТРАЛЬНЫЙ БЛОК (фиксированная высота, чтобы 1 и 2 строки не сдвигали таймер)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = when (status) {
+                        PowerStatus.ON -> "СВІТЛО Є"
+                        PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
+                        PowerStatus.MAYBE -> "МОЖЛИВО"
+                        PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВЕ\nВІДКЛЮЧЕННЯ"
+                    },
+                    fontSize = if (status == PowerStatus.POSSIBLE_OUTAGE) 32.sp else 42.sp,
+                    lineHeight = 36.sp,
+                    maxLines = 2,
+                    textAlign = TextAlign.Center,
+                    fontWeight = FontWeight.Black,
+                    style = androidx.compose.ui.text.TextStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
+                    color = Color.White
+                )
+            }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
 
             Text(
                 text = countdown?.let { "%d:%02d:%02d".format(it.hours, it.minutes, it.seconds) } ?: "--:--:--",
@@ -696,7 +726,7 @@ fun StatusCard(
                 color = Color.White
             )
 
-            Spacer(modifier = Modifier.height(8.dp)) // Пружина, чтобы текст "ДО ЗМІНИ" был чуть ниже
+            Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 "ДО ЗМІНИ СТАНУ",
@@ -732,6 +762,7 @@ fun ScheduleCard(groupData: GroupSchedule?, lastUpdate: String) {
                             PowerStatus.ON -> SegmentGreen
                             PowerStatus.OFF -> SegmentRed
                             PowerStatus.MAYBE -> SegmentYellow
+                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
                         })
                         .border(0.5.dp, Color.White.copy(alpha = 0.2f)) // Тонкие разделители
                     )
@@ -1154,6 +1185,7 @@ fun ScheduleTimeline(
                                             PowerStatus.ON -> SegmentGreen
                                             PowerStatus.OFF -> SegmentRed
                                             PowerStatus.MAYBE -> SegmentYellow
+                                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
                                         }
                                     )
                                     .border(
@@ -1223,11 +1255,13 @@ fun ScheduleTimeline(
                             PowerStatus.ON -> "СВІТЛО Є"
                             PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
                             PowerStatus.MAYBE -> "МОЖЛИВО"
+                            PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
                         }
                         val statusColor = when (period.status) {
                             PowerStatus.ON -> SegmentGreen
                             PowerStatus.OFF -> SegmentRed
                             PowerStatus.MAYBE -> SegmentYellow
+                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
                         }
 
                         Surface(
@@ -1282,12 +1316,16 @@ fun ScheduleTimeline(
                 }
 
                 // Легенда
-                Row(modifier = Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.Center) {
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     LegendItem(SegmentGreen, "Є СВІТЛО")
-                    Spacer(Modifier.width(16.dp))
                     LegendItem(SegmentRed, "НЕМАЄ")
-                    Spacer(Modifier.width(16.dp))
                     LegendItem(SegmentYellow, "МОЖЛИВО")
+                    LegendItem(SegmentPossibleOutage, "МОЖЛ. ВІДКЛ.")
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1534,6 +1572,7 @@ fun ScheduleTableCell(
         PowerStatus.ON -> SegmentGreen.copy(alpha = if (isDark) 0.45f else 0.4f)
         PowerStatus.OFF -> SegmentRed.copy(alpha = if (isDark) 0.45f else 0.4f)
         PowerStatus.MAYBE -> SegmentYellow.copy(alpha = if (isDark) 0.5f else 0.45f)
+        PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage.copy(alpha = if (isDark) 0.5f else 0.55f)
     }
 
     Row(
@@ -1587,11 +1626,13 @@ fun DetailedPeriodsView(
                 PowerStatus.ON -> SegmentGreen
                 PowerStatus.OFF -> SegmentRed
                 PowerStatus.MAYBE -> SegmentYellow
+                PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
             }
             val statusTitle = when (period.status) {
                 PowerStatus.ON -> "Світло є"
                 PowerStatus.OFF -> "Відключено"
                 PowerStatus.MAYBE -> "Можливо"
+                PowerStatus.POSSIBLE_OUTAGE -> "Відключення можливе"
             }
 
             Surface(
@@ -1659,6 +1700,341 @@ fun DetailedPeriodsView(
 }
 
 @Composable
+fun EmergencyAlertBanner(
+    emergencyOutages: EmergencyOutageState,
+    isDark: Boolean
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "emergencyBannerPulse")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "bannerPulse"
+    )
+    val badgeBg = androidx.compose.ui.graphics.lerp(SegmentRed, Color(0xFF2196F3), pulse * 0.35f)
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = SegmentRed.copy(alpha = if (isDark) 0.18f else 0.12f),
+        border = BorderStroke(1.5.dp, badgeBg.copy(alpha = 0.8f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(badgeBg),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.WarningAmber,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "ДІЮТЬ АВАРІЙНІ ВІДКЛЮЧЕННЯ",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Black,
+                    color = if (isDark) Color(0xFFFF8A96) else Color(0xFFB71C1C)
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = emergencyOutages.activeSummaryText(),
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color.White else Color.Black
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun EmergencyOutagesCard(
+    emergencyOutages: EmergencyOutageState,
+    isDark: Boolean
+) {
+    val cardBg = if (isDark) Color(0xFF1B1E29) else Color.White
+    val dividerColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+
+    val infiniteTransition = rememberInfiniteTransition(label = "emergencyPulse")
+    val pulse by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "pulse"
+    )
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(4.dp, RoundedCornerShape(32.dp)),
+        shape = RoundedCornerShape(32.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg)
+    ) {
+        Column(modifier = Modifier.padding(24.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.WarningAmber,
+                        contentDescription = null,
+                        tint = if (emergencyOutages.hasActiveOutages) SegmentRed else Color(0xFFFFD54F),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "АВАРІЙНІ ВІДКЛЮЧЕННЯ",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.Gray
+                    )
+                }
+
+                val statusBadgeBg = when {
+                    !emergencyOutages.isLoaded -> Color.Gray.copy(alpha = 0.15f)
+                    emergencyOutages.hasActiveOutages -> androidx.compose.ui.graphics.lerp(
+                        SegmentRed,
+                        Color(0xFF2196F3),
+                        pulse * 0.35f
+                    )
+                    else -> SegmentGreen.copy(alpha = 0.16f)
+                }
+                val statusBadgeTextColor = when {
+                    !emergencyOutages.isLoaded -> Color.Gray
+                    emergencyOutages.hasActiveOutages -> Color.White
+                    else -> if (isDark) Color(0xFF7BE8B0) else Color(0xFF0A6E3D)
+                }
+                val statusBadgeText = when {
+                    !emergencyOutages.isLoaded -> "ОНОВЛЕННЯ..."
+                    emergencyOutages.hasActiveOutages -> "АКТИВНО: ${emergencyOutages.totalActiveCount}"
+                    else -> "НЕ ЗАСТОСОВАНО"
+                }
+
+                Surface(
+                    color = statusBadgeBg,
+                    shape = RoundedCornerShape(100.dp)
+                ) {
+                    Text(
+                        text = statusBadgeText,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = statusBadgeTextColor
+                    )
+                }
+            }
+
+            if (emergencyOutages.hasActiveOutages) {
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = SegmentRed.copy(alpha = if (isDark) 0.18f else 0.10f),
+                    border = BorderStroke(1.dp, SegmentRed.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "Задіяні черги: ${emergencyOutages.activeSummaryText()}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) Color.White else Color(0xFFB71C1C)
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "Аварійні відключення застосовуються додатково до погодинного графіка",
+                            fontSize = 10.sp,
+                            color = if (isDark) Color.White.copy(alpha = 0.65f) else Color.Gray
+                        )
+                    }
+                }
+            }
+
+            if (!emergencyOutages.isLoaded) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = "Дані про черги ГАВ та СГАВ завантажуються...",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+            } else {
+                if (emergencyOutages.gav.isNotEmpty()) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "ГАВ • ГРАФІКИ АВАРІЙНИХ ВІДКЛЮЧЕНЬ",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Gray
+                        )
+                        if (emergencyOutages.activeGav.isNotEmpty()) {
+                            Text(
+                                text = "${emergencyOutages.activeGav.size}/${emergencyOutages.gav.size}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = SegmentRed
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    EmergencyQueueGrid(
+                        items = emergencyOutages.gav,
+                        columns = 5,
+                        isDark = isDark,
+                        pulse = pulse
+                    )
+                }
+
+                if (emergencyOutages.sgav.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    HorizontalDivider(thickness = 1.dp, color = dividerColor)
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "СГАВ • СПЕЦІАЛЬНІ ГАВ",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Gray
+                        )
+                        if (emergencyOutages.activeSgav.isNotEmpty()) {
+                            Text(
+                                text = "${emergencyOutages.activeSgav.size}/${emergencyOutages.sgav.size}",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = SegmentRed
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    EmergencyQueueGrid(
+                        items = emergencyOutages.sgav,
+                        columns = 3,
+                        isDark = isDark,
+                        pulse = pulse
+                    )
+                }
+
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    LegendItem(SegmentGreen, "НЕ ЗАСТОСОВАНО")
+                    LegendItem(SegmentRed, "ДІЄ ВІДКЛЮЧЕННЯ")
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            DocumentLinkButton(
+                title = "Повний перелік приналежності до черг ГАВ",
+                url = "https://off.energy.mk.ua/Chergi_GAV.pdf",
+                isDark = isDark
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmergencyQueueGrid(
+    items: List<EmergencyQueueItem>,
+    columns: Int,
+    isDark: Boolean,
+    pulse: Float
+) {
+    val rows = remember(items, columns) { items.chunked(columns) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        rows.forEach { rowItems ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                rowItems.forEach { item ->
+                    EmergencyQueueTile(
+                        item = item,
+                        isDark = isDark,
+                        pulse = pulse,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(columns - rowItems.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmergencyQueueTile(
+    item: EmergencyQueueItem,
+    isDark: Boolean,
+    pulse: Float,
+    modifier: Modifier = Modifier
+) {
+    val activeBg = androidx.compose.ui.graphics.lerp(SegmentRed, Color(0xFF2196F3), pulse * 0.4f)
+    val bgColor = if (item.isActive) {
+        activeBg
+    } else {
+        SegmentGreen.copy(alpha = if (isDark) 0.16f else 0.22f)
+    }
+    val borderColor = if (item.isActive) {
+        Color.White.copy(alpha = 0.4f)
+    } else {
+        SegmentGreen.copy(alpha = if (isDark) 0.45f else 0.65f)
+    }
+    val textColor = if (item.isActive) {
+        Color.White
+    } else {
+        if (isDark) Color(0xFF7BE8B0) else Color(0xFF0A6E3D)
+    }
+
+    Box(
+        modifier = modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bgColor)
+            .border(1.dp, borderColor, RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = item.displayName,
+            fontSize = if (item.displayName.length > 7) 9.5.sp else 10.5.sp,
+            fontWeight = if (item.isActive) FontWeight.Black else FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
 fun InfoCard(lastUpdated: String, isDark: Boolean) {
     val cardBg = if (isDark) Color(0xFF1B1E29) else Color.White
     // Цвет линии: очень тонкий белый или черный с низкой прозрачностью
@@ -1715,6 +2091,66 @@ fun InfoCard(lastUpdated: String, isDark: Boolean) {
                     fontWeight = FontWeight.Medium
                 )
             }
+
+            Spacer(Modifier.height(14.dp))
+            DocumentLinkButton(
+                title = "Повний перелік приналежності до черг ГПВ",
+                url = "https://off.energy.mk.ua/Chergi_GPV.pdf",
+                isDark = isDark
+            )
+        }
+    }
+}
+
+@Composable
+private fun DocumentLinkButton(
+    title: String,
+    url: String,
+    isDark: Boolean
+) {
+    val uriHandler = LocalUriHandler.current
+    val haptic = LocalHapticFeedback.current
+    Surface(
+        onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            uriHandler.openUri(url)
+        },
+        shape = RoundedCornerShape(14.dp),
+        color = if (isDark) Color(0xFF242836) else Color(0xFFF3F4F6),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Description,
+                    contentDescription = null,
+                    tint = Color(0xFFFFD54F),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = title,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isDark) Color.White else Color.Black
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                tint = Color.Gray,
+                modifier = Modifier.size(16.dp)
+            )
         }
     }
 }
@@ -1927,6 +2363,44 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                     )
                     Text(
                         "Надіслати сповіщення, коли з'явиться графік на наступний день",
+                        fontSize = 10.sp,
+                        color = Color.Gray
+                    )
+                }
+            }
+
+            // Настройка: Сповіщення про аварійні відключення (ГАВ / СГАВ)
+            val notifyEmergencyOutages by viewModel.notifyEmergencyOutages.collectAsState()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+                    .alpha(if (notificationsEnabled) 1f else 0.3f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(enabled = notificationsEnabled) { viewModel.setNotifyEmergencyOutages(!notifyEmergencyOutages) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = notifyEmergencyOutages,
+                    onCheckedChange = { viewModel.setNotifyEmergencyOutages(it) },
+                    enabled = notificationsEnabled,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = Color(0xFFFFD54F),
+                        checkmarkColor = Color.Black,
+                        uncheckedColor = Color.Gray
+                    )
+                )
+                Spacer(Modifier.width(4.dp))
+                Column {
+                    Text(
+                        "Аварійні відключення (ГАВ / СГАВ)",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        color = if (isDark) Color.White else Color.Black
+                    )
+                    Text(
+                        "Сповіщати про введення або скасування аварійних черг",
                         fontSize = 10.sp,
                         color = Color.Gray
                     )

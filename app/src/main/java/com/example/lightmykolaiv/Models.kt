@@ -4,7 +4,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 enum class PowerStatus {
-    ON, OFF, MAYBE
+    ON, OFF, MAYBE, POSSIBLE_OUTAGE
 }
 
 enum class SelectedDay {
@@ -67,4 +67,34 @@ data class TimeUntilChange(
     val seconds: Long,
     val nextStatus: PowerStatus
 )
+
+data class EmergencyQueueItem(
+    val id: Int,
+    val name: String,
+    val isActive: Boolean,
+    val isSpecial: Boolean = false
+) {
+    val displayName: String
+        get() = if (isSpecial) "СГАВ $name" else "ГАВ $name"
+}
+
+data class EmergencyOutageState(
+    val gav: List<EmergencyQueueItem> = emptyList(),
+    val sgav: List<EmergencyQueueItem> = emptyList()
+) {
+    val activeGav: List<EmergencyQueueItem> get() = gav.filter { it.isActive }
+    val activeSgav: List<EmergencyQueueItem> get() = sgav.filter { it.isActive }
+    val totalActiveCount: Int get() = activeGav.size + activeSgav.size
+    val hasActiveOutages: Boolean get() = totalActiveCount > 0
+    val isLoaded: Boolean get() = gav.isNotEmpty() || sgav.isNotEmpty()
+
+    fun activeSummaryText(): String =
+        (activeGav + activeSgav).joinToString(", ") { it.displayName }
+
+    fun activeSignature(): String =
+        (activeGav.map { "gav:${it.id}" } + activeSgav.map { "sgav:${it.id}" })
+            .sorted()
+            .joinToString(",")
+}
+
 

@@ -108,7 +108,11 @@ class PowerWidget : GlanceAppWidget() {
 
         val badgeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
         val timeFont = if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp
-        val statusFont = if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
+        val statusFont = if (currentStatus == PowerStatus.POSSIBLE_OUTAGE) {
+            if (isVerySmall) 16.sp else if (isCompact) 19.sp else 24.sp
+        } else {
+            if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
+        }
         val timerFont = if (isVerySmall) 17.sp else if (isCompact) 20.sp else 26.sp
         val timerSubFont = if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 11.sp
         val timelineHeight = if (isVerySmall) 15.dp else if (isCompact) 18.dp else 22.dp
@@ -134,18 +138,21 @@ class PowerWidget : GlanceAppWidget() {
             PowerStatus.ON -> Color(0xFF00B862)    // Насыщенный гармоничный зеленый
             PowerStatus.OFF -> Color(0xFFF0283C)   // Красный 1 в 1 с картинки
             PowerStatus.MAYBE -> Color(0xFFE88A1A) // Стильный янтарный
+            PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе)
         }
 
         val statusText = when (currentStatus) {
             PowerStatus.ON -> "СВІТЛО Є"
             PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
             PowerStatus.MAYBE -> "МОЖЛИВО"
+            PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
         }
 
         val segmentDotColor = when (currentPeriod?.status) {
             PowerStatus.ON -> Color(0xFF00D26A)
             PowerStatus.OFF -> Color(0xFFF0283C)
             PowerStatus.MAYBE -> Color(0xFFFFC107)
+            PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFFFF176)
             null -> Color.White
         }
 
@@ -153,6 +160,7 @@ class PowerWidget : GlanceAppWidget() {
             PowerStatus.ON -> "Світло є"
             PowerStatus.OFF -> "Відключено"
             PowerStatus.MAYBE -> "Можливо"
+            PowerStatus.POSSIBLE_OUTAGE -> "Відкл. можливе"
             null -> ""
         }
 
@@ -445,6 +453,7 @@ class PowerWidget : GlanceAppWidget() {
                     PowerStatus.ON -> android.graphics.Color.parseColor("#00D26A")
                     PowerStatus.OFF -> android.graphics.Color.parseColor("#EE243A")
                     PowerStatus.MAYBE -> android.graphics.Color.parseColor("#FFC107")
+                    PowerStatus.POSSIBLE_OUTAGE -> android.graphics.Color.parseColor("#FFF176")
                 }
                 canvas.drawRect(x1, barTop, x2, barBottom, segmentPaint)
             }

@@ -102,4 +102,63 @@ class ExampleUnitTest {
         assertTrue(scheduleWithTomorrow.hasTomorrow)
         assertEquals(tomorrow, scheduleWithTomorrow.tomorrow?.date)
     }
+
+    @Test
+    fun testSeriesPriorityWithPossibleOutageAndOverlappingRecords() {
+        // Queue "1.1" has outage_queue_id = 14
+        val series = listOf(
+            // Slot 1: OFF followed by POSSIBLE_OUTAGE -> must remain OFF
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 1, type = "OFF"),
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 1, type = "POSSIBLE_OUTAGE"),
+            // Slot 2: PROBABLY_OFF followed by POSSIBLE_OUTAGE -> must remain MAYBE
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "PROBABLY_OFF"),
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "POSSIBLE_OUTAGE"),
+            // Slot 3: OFF then SURE_OFF then POSSIBLE_OUTAGE -> must remain OFF
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "OFF"),
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "SURE_OFF"),
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "POSSIBLE_OUTAGE"),
+            // Slot 4: standalone POSSIBLE_OUTAGE -> POSSIBLE_OUTAGE
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 4, type = "POSSIBLE_OUTAGE"),
+            // Slot 5: POSSIBLE_OUTAGE followed by ENABLE -> ON
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 5, type = "POSSIBLE_OUTAGE"),
+            ScheduleSeries(outage_queue_id = 14, time_series_id = 5, type = "ENABLE")
+            // Slot 6: absent -> ON
+        )
+
+        val groups = ScraperRepository.buildGroupsFromSeries(series)
+        val queue11 = groups["1.1"]!!
+
+        assertEquals(PowerStatus.OFF, queue11.hours[0].status)
+        assertEquals(PowerStatus.MAYBE, queue11.hours[1].status)
+        assertEquals(PowerStatus.OFF, queue11.hours[2].status)
+        assertEquals(PowerStatus.POSSIBLE_OUTAGE, queue11.hours[3].status)
+        assertEquals(PowerStatus.ON, queue11.hours[4].status)
+        assertEquals(PowerStatus.ON, queue11.hours[5].status)
+    }
+
+    @Test
+    fun testEmergencyOutageMappingAndSummary() {
+        val rawGav = listOf(
+            OutageQueueApiItem(id = 1, name = "1", type_id = 1, enabled = 1, deleted = 0),
+            OutageQueueApiItem(id = 2, name = "2", type_id = 1, enabled = 0, deleted = 0),
+            OutageQueueApiItem(id = 29, name = "1(Р)", type_id = 1, enabled = 1, deleted = 0),
+            OutageQueueApiItem(id = 99, name = "OLD", type_id = 1, enabled = 1, deleted = 1)
+        )
+        val rawSgav = listOf(
+            OutageQueueApiItem(id = 11, name = "1", type_id = 2, enabled = 0, deleted = 0),
+            OutageQueueApiItem(id = 12, name = "2", type_id = 2, enabled = 1, deleted = 0)
+        )
+
+        val gav = ScraperRepository.mapOutageQueues(rawGav, isSpecial = false)
+        val sgav = ScraperRepository.mapOutageQueues(rawSgav, isSpecial = true)
+        val state = EmergencyOutageState(gav = gav, sgav = sgav)
+
+        assertEquals(3, gav.size)
+        assertEquals(2, sgav.size)
+        assertTrue(state.isLoaded)
+        assertTrue(state.hasActiveOutages)
+        assertEquals(3, state.totalActiveCount)
+        assertEquals("ГАВ 1, ГАВ 1(Р), СГАВ 2", state.activeSummaryText())
+        assertEquals("gav:1,gav:29,sgav:12", state.activeSignature())
+    }
 }

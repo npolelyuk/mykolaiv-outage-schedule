@@ -6,6 +6,8 @@ import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -66,6 +68,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         saveToPrefs("notify_tomorrow_schedule", enabled)
     }
 
+    private val _notifyEmergencyOutages = MutableStateFlow(true)
+    val notifyEmergencyOutages = _notifyEmergencyOutages.asStateFlow()
+
+    fun setNotifyEmergencyOutages(enabled: Boolean) {
+        _notifyEmergencyOutages.value = enabled
+        saveToPrefs("notify_emergency_outages", enabled)
+    }
+
     // 3. ОСНОВНАЯ ЛОГИКА ГРАФИКА
     private val repository = ScraperRepository(application.applicationContext)
     private val _selectedGroup = MutableStateFlow(1)
@@ -76,6 +86,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val selectedDay = _selectedDay.asStateFlow()
     private val _schedule = MutableStateFlow(FullSchedule())
     val schedule = _schedule.asStateFlow()
+    private val _emergencyOutages = MutableStateFlow(ScraperRepository.lastLoadedEmergencyOutages ?: EmergencyOutageState())
+    val emergencyOutages = _emergencyOutages.asStateFlow()
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
     private val _currentTime = MutableStateFlow(LocalDateTime.now())
@@ -105,6 +117,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _minutesBeforeOn.value = prefs.getInt("mins_on", 5)
         _notifyOnYellow.value = prefs.getBoolean("notify_on_yellow", false)
         _notifyTomorrowSchedule.value = prefs.getBoolean("notify_tomorrow_schedule", true)
+        _notifyEmergencyOutages.value = prefs.getBoolean("notify_emergency_outages", true)
 
         refreshSchedule()
 
@@ -198,11 +211,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshSchedule() {
         viewModelScope.launch {
             _isLoading.value = true
-            repository.fetchSchedule()?.let {
-                _schedule.value = it
-                updateWidget() // ДОБАВИТЬ: чтобы виджет узнал о новых данных
-                val queueKey = "${_selectedGroup.value}.${_selectedSubGroup.value}"
-                NotificationWorker.checkAndNotifyTomorrow(getApplication(), it, queueKey)
+            coroutineScope {
+                val scheduleDeferred = async { repository.fetchSchedule() }
+                val emergencyDeferred = async { repository.fetchEmergencyOutages() }
+
+                scheduleDeferred.await()?.let {
+                    _schedule.value = it
+                    updateWidget() // ДОБАВИТЬ: чтобы виджет узнал о новых данных
+                    val queueKey = "${_selectedGroup.value}.${_selectedSubGroup.value}"
+                    NotificationWorker.checkAndNotifyTomorrow(getApplication(), it, queueKey)
+                }
+
+                emergencyDeferred.await()?.let {
+                    _emergencyOutages.value = it
+                    NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), it)
+                }
             }
             _isLoading.value = false
         }
@@ -267,6 +290,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     PowerStatus.ON -> PowerStatus.OFF
                     PowerStatus.OFF -> PowerStatus.ON
                     PowerStatus.MAYBE -> PowerStatus.ON
+                    PowerStatus.POSSIBLE_OUTAGE -> PowerStatus.ON
                 }
             }
 
