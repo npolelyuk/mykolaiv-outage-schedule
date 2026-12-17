@@ -93,6 +93,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         viewModel.refreshSchedule()
+        viewModel.checkForUpdatesOnStart()
     }
 
     // ВАЖНО: Исправленная функция (добавлен знак ?)
@@ -354,7 +355,8 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
 
     // Диалог найденного обновления
     val updateInfo by viewModel.updateInfo.collectAsState()
-    if (updateInfo != null) {
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+    if (showUpdateDialog && updateInfo != null) {
         UpdateDialog(
             updateInfo = updateInfo!!,
             isDark = isDark,
@@ -2589,7 +2591,7 @@ fun UpdateDialog(
                     shape = RoundedCornerShape(100.dp)
                 ) {
                     Text(
-                        updateInfo.latestVersion,
+                        "v${BuildConfig.VERSION_NAME} → ${updateInfo.latestVersion}",
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
@@ -2607,13 +2609,20 @@ fun UpdateDialog(
                         fontWeight = FontWeight.Bold,
                         color = if (isDark) Color.White.copy(alpha = 0.9f) else Color.Black
                     )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        updateInfo.releaseNotes,
-                        fontSize = 12.sp,
-                        color = Color.Gray,
-                        maxLines = 6
-                    )
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            updateInfo.releaseNotes,
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            color = if (isDark) Color.White.copy(alpha = 0.78f) else Color.DarkGray
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                 }
                 Text(

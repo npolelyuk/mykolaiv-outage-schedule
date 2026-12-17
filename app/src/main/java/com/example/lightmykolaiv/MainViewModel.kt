@@ -99,11 +99,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val updateInfo = _updateInfo.asStateFlow()
 
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog = _showUpdateDialog.asStateFlow()
+
     private val _isCheckingUpdate = MutableStateFlow(false)
     val isCheckingUpdate = _isCheckingUpdate.asStateFlow()
 
     private val _updateCheckResult = MutableStateFlow<String?>(null)
     val updateCheckResult = _updateCheckResult.asStateFlow()
+
+    private var lastUpdateCheckTimeMs: Long = 0L
+    private var dismissedVersion: String? = null
 
     init {
         val prefs = getApplication<Application>().getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -139,15 +145,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         checkForUpdates(isManual = false)
     }
 
+    fun checkForUpdatesOnStart() {
+        val nowMs = System.currentTimeMillis()
+        if (_isCheckingUpdate.value) return
+        // Повторно проверяем при возврате в приложение не чаще чем раз в 5 минут
+        if (lastUpdateCheckTimeMs == 0L || nowMs - lastUpdateCheckTimeMs >= 5 * 60 * 1000L) {
+            checkForUpdates(isManual = false)
+        }
+    }
+
     fun checkForUpdates(isManual: Boolean = false) {
+        if (_isCheckingUpdate.value) return
         viewModelScope.launch {
             _isCheckingUpdate.value = true
-            _updateCheckResult.value = null
+            if (isManual) {
+                _updateCheckResult.value = null
+            }
             try {
                 val update = UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+                lastUpdateCheckTimeMs = System.currentTimeMillis()
                 _updateInfo.value = update
-                if (isManual) {
-                    if (update == null) {
+                if (update != null) {
+                    if (isManual || dismissedVersion != update.latestVersion) {
+                        _showUpdateDialog.value = true
+                    }
+                } else {
+                    _showUpdateDialog.value = false
+                    if (isManual) {
                         _updateCheckResult.value = "Встановлено найновішу версію (v${BuildConfig.VERSION_NAME})"
                     }
                 }
@@ -162,7 +186,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun dismissUpdate() {
-        _updateInfo.value = null
+        dismissedVersion = _updateInfo.value?.latestVersion
+        _showUpdateDialog.value = false
     }
 
     fun clearUpdateCheckResult() {

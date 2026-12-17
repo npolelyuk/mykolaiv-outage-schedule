@@ -161,4 +161,20 @@ class ExampleUnitTest {
         assertEquals("ГАВ 1, ГАВ 1(Р), СГАВ 2", state.activeSummaryText())
         assertEquals("gav:1,gav:29,sgav:12", state.activeSignature())
     }
+
+    @Test
+    fun testUpdateCheckerVersionAndNotes() {
+        assertTrue(UpdateChecker.isNewerVersion("v1.8.1", "1.8.0"))
+        assertTrue(UpdateChecker.isNewerVersion("1.8.1", "1.7.3"))
+        assertFalse(UpdateChecker.isNewerVersion("v1.8.1", "1.8.1"))
+        assertFalse(UpdateChecker.isNewerVersion("1.8.0", "1.8.1"))
+
+        assertEquals(
+            "v1.8.1",
+            UpdateChecker.extractTagFromReleaseUrl("https://github.com/npolelyuk/mykolaiv-outage-schedule/releases/tag/v1.8.1")
+        )
+
+        val formatted = UpdateChecker.formatReleaseNotes("### Виправлено\n- **Оновлення** `check`\n---\n**Full Changelog**: https://github.com/x")
+        assertEquals("Виправлено\n• Оновлення check", formatted)
+    }
 }
