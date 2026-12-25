@@ -1,7 +1,5 @@
 package com.example.lightmykolaiv
 
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -18,6 +16,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -49,18 +48,16 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import android.content.Intent
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.activity.viewModels
-import androidx.glance.appwidget.updateAll
 
 
 enum class AppTheme {LIGHT, DARK, AUTO}
-// Цветовая палитра точно как на виджете
-val AppGreen = Color(0xFF00B862)  // Зелений (Світло є) - фон карточки ON
-val AppRed = Color(0xFFF0283C)    // Червоний (Відключено) - фон карточки OFF
-val AppYellow = Color(0xFFE88A1A) // Бурштиновий (Можливо) - фон карточки MAYBE
-val AppPossibleOutage = Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе) - фон карточки POSSIBLE_OUTAGE
+val AppAccent = Color(0xFFFFC400) // Акцентный жёлтый: кнопки, выбранные элементы, иконки
+// Цвета шкалы графика (фон главной карточки см. в StatusStyle.kt)
 val SegmentGreen = Color(0xFF00D26A)  // Зелений сегмент шкали (ON)
 val SegmentRed = Color(0xFFF0283C)    // Червоний сегмент шкали (OFF)
+val SegmentSureOff = Color(0xFFB3162C) // Темно-червоний сегмент шкали (SURE_OFF)
 val SegmentYellow = Color(0xFFFFC107) // Жовтий сегмент шкали (MAYBE)
 val SegmentPossibleOutage = Color(0xFFFFF176) // Світло-жовтий сегмент шкали (POSSIBLE_OUTAGE)
 val AppWhite = Color(0xFFFFFFFF)
@@ -78,6 +75,11 @@ class MainActivity : ComponentActivity() {
             //permission granted
         }
     }
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        limitFontScale(newBase)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createNotificationChannel()
@@ -85,7 +87,7 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             // Светлая тема принудительно для соответствия дизайну
-            MaterialTheme(colorScheme = lightColorScheme(surface = Color(0xFFF8F9FA))) {
+            AppMaterialTheme {
                 PowerScheduleApp(viewModel)
             }
         }
@@ -111,16 +113,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Метод для мгновенной команды виджету перерисоваться
-    private fun updateWidgetNow() {
-        MainScope().launch {
-            try {
-                PowerWidget().updateAll(applicationContext)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
     private fun checkNotificationPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -175,39 +167,16 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
     val textColor = if (isDark) Color.White else Color.Black
     val secondaryTextColor = if (isDark) Color(0xFF9496A1) else Color.Gray
 
-    val timeUntilChange = remember(currentTime, queueKey, schedule) {
-        viewModel.getTimeUntilNextChange(queueKey)
-    }
+    val scheduleLoadFailed by viewModel.scheduleLoadFailed.collectAsState()
+    val todayDate = currentTime.toLocalDate()
+    val tomorrowDate = todayDate.plusDays(1)
 
-    val todayDate = schedule.today?.date ?: currentTime.toLocalDate()
-    val tomorrowDate = schedule.tomorrow?.date ?: todayDate.plusDays(1)
-
-    // Анимация цвета карточки статуса
-    val currentSlotIndex = currentTime.hour * 2 + if (currentTime.minute >= 30) 1 else 0
-    val todayGroupData = schedule.getScheduleForDate(currentTime.toLocalDate())?.groups?.get(queueKey)
-        ?: schedule.today?.groups?.get(queueKey)
-        ?: schedule.groups[queueKey]
-    val currentStatus = todayGroupData?.hours?.getOrNull(currentSlotIndex)?.status
-        ?: PowerStatus.MAYBE
-
-    val targetColor = when (currentStatus) {
-        PowerStatus.ON -> AppGreen
-        PowerStatus.OFF -> AppRed
-        PowerStatus.MAYBE -> AppYellow
-        PowerStatus.POSSIBLE_OUTAGE -> AppPossibleOutage
-    }
-
-    val animatedStatusColor by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(durationMillis = 600),
-        label = "colorAnimation"
-    )
+    val todayGroupData = schedule.getGroup(todayDate, queueKey)
 
     var showLinksSheet by remember { mutableStateOf(false) }
 
-    val lastUpdatedTime = remember(schedule.lastUpdated) {
-        schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm"))
-    }
+    val lastUpdatedTime = formatLastUpdated(schedule.lastUpdated, todayDate, "HH:mm")
+    val lastUpdatedFull = formatLastUpdated(schedule.lastUpdated, todayDate, "HH:mm:ss")
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
         Scaffold(
@@ -220,7 +189,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                                 modifier = Modifier
                                     .size(40.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFFFD54F)),
+                                    .background(AppAccent),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Default.Bolt, contentDescription = null, tint = Color.Black)
@@ -228,6 +197,9 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                             Spacer(Modifier.width(12.dp))
                             Text(
                                 "Миколаївобленерго",
+                                fontSize = 22.sp.scaledUpTo(1.15f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (isDark) Color.White else Color.Black
                             )
@@ -248,8 +220,11 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                 )
             }
         ) { padding ->
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = isLoading,
+                state = pullState,
+                indicator = { RefreshBar(pullState, isLoading, Modifier.align(Alignment.TopCenter)) },
                 onRefresh = { viewModel.refreshSchedule() },
                 modifier = Modifier
                     .padding(padding)
@@ -263,11 +238,14 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     StatusCard(
-                        bgColor = animatedStatusColor,
-                        status = currentStatus,
+                        overview = buildStatusOverview(schedule, queueKey, currentTime),
                         queue = queueKey,
-                        countdown = timeUntilChange,
-                        lastUpdatedTime = lastUpdatedTime
+                        now = currentTime,
+                        lastUpdated = if (schedule.lastUpdated == null) null else lastUpdatedTime,
+                        isOutageNow = queueKey in emergencyOutages.currentOutageQueues,
+                        loadFailed = scheduleLoadFailed,
+                        isLoading = isLoading,
+                        onRetry = { viewModel.refreshSchedule() }
                     )
 
                     AnimatedVisibility(
@@ -293,7 +271,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     DaySelector(
                         selectedDay = selectedDay,
                         onDaySelected = { viewModel.setSelectedDay(it) },
-                        hasTomorrow = schedule.hasTomorrow,
+                        hasTomorrow = schedule.hasScheduleFor(tomorrowDate),
                         todayDate = todayDate,
                         tomorrowDate = tomorrowDate,
                         isDark = isDark
@@ -301,7 +279,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
 
                     val displayedGroupData = when (selectedDay) {
                         SelectedDay.TODAY -> todayGroupData
-                        SelectedDay.TOMORROW -> schedule.tomorrow?.groups?.get(queueKey)
+                        SelectedDay.TOMORROW -> schedule.getGroup(tomorrowDate, queueKey)
                     }
 
                     val dayTitle = when (selectedDay) {
@@ -312,7 +290,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     ScheduleTimeline(
                         groupData = displayedGroupData,
                         now = currentTime,
-                        lastUpdated = schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+                        lastUpdated = lastUpdatedFull,
                         isDark = isDark,
                         isToday = (selectedDay == SelectedDay.TODAY),
                         dayTitle = dayTitle,
@@ -325,7 +303,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     )
 
                     InfoCard(
-                        schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+                        lastUpdatedFull,
                         isDark = isDark
                     )
 
@@ -430,7 +408,7 @@ fun FloatingNavBar(
                         onRefresh()
                     },
                 shape = CircleShape,
-                color = Color(0xFFFFD54F) // Желтый всегда желтый
+                color = AppAccent // Желтый всегда желтый
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -503,6 +481,7 @@ fun LinksSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 36.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -514,7 +493,7 @@ fun LinksSheet(
                 Icon(
                     imageVector = Icons.Default.Language,
                     contentDescription = null,
-                    tint = Color(0xFFFFD54F),
+                    tint = AppAccent,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -533,7 +512,7 @@ fun LinksSheet(
                 title = "Офіційний графік відключень",
                 subtitle = "off.energy.mk.ua",
                 icon = Icons.Default.ElectricBolt,
-                iconTint = Color(0xFFFFD54F),
+                iconTint = AppAccent,
                 bgColor = itemBg,
                 textColor = textColor,
                 subtextColor = subtextColor,
@@ -641,153 +620,12 @@ private fun LinkItemCard(
     }
 }
 
-@Composable
-fun StatusCard(
-    bgColor: Color,
-    status: PowerStatus,
-    queue: String,
-    countdown: TimeUntilChange?,
-    lastUpdatedTime: String
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(316.dp)
-            .shadow(12.dp, RoundedCornerShape(40.dp)),
-        shape = RoundedCornerShape(40.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // ВЕРХНЯЯ ПАНЕЛЬ (Очередь и Время обновления)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(100.dp)
-                ) {
-                    Text(
-                        "ЧЕРГА $queue",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("ОНОВЛЕНО", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.7f))
-                    Text(
-                        lastUpdatedTime,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // ЦЕНТРАЛЬНЫЙ БЛОК (фиксированная высота, чтобы 1 и 2 строки не сдвигали таймер)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = when (status) {
-                        PowerStatus.ON -> "СВІТЛО Є"
-                        PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-                        PowerStatus.MAYBE -> "МОЖЛИВО"
-                        PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВЕ\nВІДКЛЮЧЕННЯ"
-                    },
-                    fontSize = if (status == PowerStatus.POSSIBLE_OUTAGE) 32.sp else 42.sp,
-                    lineHeight = 36.sp,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Black,
-                    style = androidx.compose.ui.text.TextStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
-                    color = Color.White
-                )
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                text = countdown?.let { "%d:%02d:%02d".format(it.hours, it.minutes, it.seconds) } ?: "--:--:--",
-                fontSize = 58.sp,
-                fontWeight = FontWeight.Black,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                "ДО ЗМІНИ СТАНУ",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White.copy(alpha = 0.8f)
-            )
-        }
-    }
+private fun formatLastUpdated(updatedAt: java.time.LocalDateTime?, today: LocalDate, timePattern: String): String {
+    if (updatedAt == null) return "--:--"
+    val pattern = if (updatedAt.toLocalDate() == today) timePattern else "dd.MM HH:mm"
+    return updatedAt.format(DateTimeFormatter.ofPattern(pattern))
 }
 
-@Composable
-fun ScheduleCard(groupData: GroupSchedule?, lastUpdate: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = Color.White
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ГРАФІК НА ДОБУ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextGray)
-                Text("Оновлено: $lastUpdate", fontSize = 10.sp, color = TextGray)
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Полоска графика с разделителями
-            Row(modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(12.dp))) {
-                groupData?.hours?.forEach { h ->
-                    Box(modifier = Modifier
-                        .weight(1f).fillMaxHeight()
-                        .background(when(h.status) {
-                            PowerStatus.ON -> SegmentGreen
-                            PowerStatus.OFF -> SegmentRed
-                            PowerStatus.MAYBE -> SegmentYellow
-                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                        })
-                        .border(0.5.dp, Color.White.copy(alpha = 0.2f)) // Тонкие разделители
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("0:00", "4:00", "8:00", "12:00", "16:00", "20:00", "23:00").forEach { time ->
-                    Text(time, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextGray)
-                }
-            }
-
-            // Легенда
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
-                LegendItem(SegmentGreen, "Є СВІТЛО")
-                Spacer(Modifier.width(16.dp))
-                LegendItem(SegmentRed, "НЕМАЄ")
-                Spacer(Modifier.width(16.dp))
-                LegendItem(SegmentYellow, "МОЖЛИВО")
-            }
-        }
-    }
-}
 @Composable
 fun BottomNavBar(onRefresh: () -> Unit, isLoading: Boolean) {
     Box(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.BottomCenter) {
@@ -803,7 +641,7 @@ fun BottomNavBar(onRefresh: () -> Unit, isLoading: Boolean) {
                 IconButton(onClick = {}) { Icon(Icons.Default.Language, null, tint = Color.Gray) }
                 Surface(
                     modifier = Modifier.size(48.dp).clickable { onRefresh() },
-                    shape = CircleShape, color = Color(0xFFFFD54F)
+                    shape = CircleShape, color = AppAccent
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (isLoading) CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp, color = Color.Black)
@@ -836,11 +674,11 @@ fun GroupSelectors(
                     modifier = Modifier.weight(1f).aspectRatio(1f)
                         .shadow(if (isSelected) 10.dp else 0.dp, RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isSelected) Color(0xFFFFD54F) else unselectedCardColor) // Используем переменную
+                        .background(if (isSelected) AppAccent else unselectedCardColor) // Используем переменную
                         .clickable { onGroupSelected(num) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("$num", fontWeight = FontWeight.Black, color = if (isSelected) Color.Black else unselectedTextColor)
+                    Text("$num", fontSize = 16.sp.scaledUpTo(1.3f), fontWeight = FontWeight.Black, color = if (isSelected) Color.Black else unselectedTextColor)
                 }
             }
         }
@@ -850,14 +688,14 @@ fun GroupSelectors(
             listOf(1, 2).forEach { sg ->
                 val isSelected = selectedSubGroup == sg
                 Box(
-                    modifier = Modifier.weight(1f).height(56.dp)
+                    modifier = Modifier.weight(1f).heightIn(min = 56.dp)
                         .shadow(if (isSelected) 10.dp else 0.dp, RoundedCornerShape(16.dp))
                         .clip(RoundedCornerShape(16.dp))
-                        .background(if (isSelected) Color(0xFFFFD54F) else unselectedCardColor) // Используем переменную
+                        .background(if (isSelected) AppAccent else unselectedCardColor) // Используем переменную
                         .clickable { onSubGroupSelected(sg) },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("$sg ПІДЧЕРГА", fontWeight = FontWeight.Black, color = if (isSelected) Color.Black else unselectedTextColor)
+                    Text("$sg ПІДЧЕРГА", fontSize = 16.sp.scaledUpTo(1.3f), maxLines = 1, fontWeight = FontWeight.Black, color = if (isSelected) Color.Black else unselectedTextColor)
                 }
             }
         }
@@ -878,12 +716,14 @@ fun DaySelector(
     val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM") }
 
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("ВИБЕРІТЬ ДЕНЬ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+        SpreadRow {
+            Text(
+                "ВИБЕРІТЬ ДЕНЬ",
+                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.Gray
+            )
             if (hasTomorrow) {
                 Surface(
                     color = Color(0xFF00B862).copy(alpha = 0.15f),
@@ -917,10 +757,10 @@ fun DaySelector(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .shadow(if (isTodaySelected) 10.dp else 0.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isTodaySelected) Color(0xFFFFD54F) else unselectedCardColor)
+                    .background(if (isTodaySelected) AppAccent else unselectedCardColor)
                     .clickable { onDaySelected(SelectedDay.TODAY) },
                 contentAlignment = Alignment.Center
             ) {
@@ -945,10 +785,10 @@ fun DaySelector(
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .height(56.dp)
+                    .heightIn(min = 56.dp)
                     .shadow(if (isTomorrowSelected) 10.dp else 0.dp, RoundedCornerShape(16.dp))
                     .clip(RoundedCornerShape(16.dp))
-                    .background(if (isTomorrowSelected) Color(0xFFFFD54F) else unselectedCardColor)
+                    .background(if (isTomorrowSelected) AppAccent else unselectedCardColor)
                     .clickable { onDaySelected(SelectedDay.TOMORROW) },
                 contentAlignment = Alignment.Center
             ) {
@@ -1059,8 +899,8 @@ fun ScheduleTimeline(
         colors = CardDefaults.cardColors(containerColor = if (isDark) Color(0xFF1B1E29) else Color.White)
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text(dayTitle, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            SpreadRow {
+                Text(dayTitle, modifier = Modifier.padding(end = 8.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
                 Text("ОНОВЛЕНО: $lastUpdated", fontSize = 10.sp, color = Color.Gray)
             }
             Spacer(Modifier.height(20.dp))
@@ -1075,11 +915,11 @@ fun ScheduleTimeline(
                         Icons.Default.DateRange,
                         contentDescription = null,
                         modifier = Modifier.size(44.dp),
-                        tint = Color(0xFFFFD54F)
+                        tint = AppAccent
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Графік на завтра ще не оприлюднено",
+                        if (isToday) "Графік на сьогодні недоступний" else "Графік на завтра ще не оприлюднено",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = if (isDark) Color.White else Color.Black,
@@ -1087,7 +927,8 @@ fun ScheduleTimeline(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Миколаївобленерго зазвичай публікує графік на наступний день після 18:00–20:00.",
+                        if (isToday) "Актуального графіка на сьогодні немає. Спробуйте оновити дані або перевірте сайт обленерго."
+                        else "Миколаївобленерго зазвичай публікує графік на наступний день після 18:00–20:00.",
                         fontSize = 11.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center
@@ -1096,7 +937,7 @@ fun ScheduleTimeline(
                     Button(
                         onClick = { onRefresh?.invoke() },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFFFFD54F),
+                            containerColor = AppAccent,
                             contentColor = Color.Black
                         ),
                         shape = RoundedCornerShape(14.dp)
@@ -1121,7 +962,8 @@ fun ScheduleTimeline(
                         .padding(bottom = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    listOf("0:00", "4:00", "8:00", "12:00", "16:00", "20:00", "24:00").forEach { time ->
+                    val step = if (isLargeText) 8 else 4
+                    (0..24 step step).map { "$it:00" }.forEach { time ->
                         Text(time, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
                     }
                 }
@@ -1183,12 +1025,7 @@ fun ScheduleTimeline(
                                     .weight(slotCount.toFloat())
                                     .fillMaxHeight()
                                     .background(
-                                        when (period.status) {
-                                            PowerStatus.ON -> SegmentGreen
-                                            PowerStatus.OFF -> SegmentRed
-                                            PowerStatus.MAYBE -> SegmentYellow
-                                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                                        }
+                                        period.status.segmentColor
                                     )
                                     .border(
                                         width = 0.5.dp,
@@ -1253,19 +1090,6 @@ fun ScheduleTimeline(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     selectedPeriod?.let { period ->
-                        val statusText = when (period.status) {
-                            PowerStatus.ON -> "СВІТЛО Є"
-                            PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-                            PowerStatus.MAYBE -> "МОЖЛИВО"
-                            PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
-                        }
-                        val statusColor = when (period.status) {
-                            PowerStatus.ON -> SegmentGreen
-                            PowerStatus.OFF -> SegmentRed
-                            PowerStatus.MAYBE -> SegmentYellow
-                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                        }
-
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = if (isDark) Color(0xFF242836) else Color(0xFFEEF0F2),
@@ -1274,42 +1098,16 @@ fun ScheduleTimeline(
                                 .padding(top = 10.dp)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(
-                                        modifier = Modifier.size(9.dp).clip(CircleShape).background(statusColor)
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        period.timeRange,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isDark) Color.White else Color.Black
-                                    )
-                                    Text(
-                                        " • ${period.durationText}",
-                                        fontSize = 11.5.sp,
-                                        color = Color.Gray
-                                    )
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(
-                                        statusText,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Black,
-                                        color = statusColor
-                                    )
-                                    Spacer(Modifier.width(8.dp))
+                                PeriodSummary(period, isDark, Modifier.weight(1f))
+                                IconButton(onClick = { selectedSlotIndex = null }) {
                                     Icon(
                                         imageVector = Icons.Default.Close,
                                         contentDescription = "Закрити",
                                         tint = Color.Gray,
-                                        modifier = Modifier
-                                            .size(16.dp)
-                                            .clickable { selectedSlotIndex = null }
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
                             }
@@ -1321,13 +1119,12 @@ fun ScheduleTimeline(
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LegendItem(SegmentGreen, "Є СВІТЛО")
-                    LegendItem(SegmentRed, "НЕМАЄ")
-                    LegendItem(SegmentYellow, "МОЖЛИВО")
-                    LegendItem(SegmentPossibleOutage, "МОЖЛ. ВІДКЛ.")
+                    listOf(
+                        PowerStatus.OFF, PowerStatus.SURE_OFF, PowerStatus.MAYBE, PowerStatus.POSSIBLE_OUTAGE, PowerStatus.ON
+                    ).forEach { LegendItem(it.segmentColor, it.title) }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1344,11 +1141,14 @@ fun ScheduleTimeline(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Icon(
                                 imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                 contentDescription = null,
-                                tint = Color(0xFFFFD54F),
+                                tint = AppAccent,
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(Modifier.width(8.dp))
@@ -1361,15 +1161,16 @@ fun ScheduleTimeline(
                         }
 
                         Surface(
-                            color = Color(0xFFFFD54F).copy(alpha = 0.2f),
+                            color = AppAccent.copy(alpha = 0.2f),
                             shape = RoundedCornerShape(100.dp)
                         ) {
                             Text(
                                 text = if (isExpanded) "Згорнути" else "48 слотів",
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                maxLines = 1,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = if (isDark) Color(0xFFFFD54F) else Color(0xFF8A6D00)
+                                color = if (isDark) AppAccent else Color(0xFF8A6D00)
                             )
                         }
                     }
@@ -1399,7 +1200,7 @@ fun ScheduleTimeline(
                                 Box(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(34.dp)
+                                        .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(if (isSelected) (if (isDark) Color(0xFF1B1E29) else Color.White) else Color.Transparent)
                                         .clickable { viewMode = mode },
@@ -1463,10 +1264,10 @@ fun DetailedTableView(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .height(30.dp)
+                        .heightIn(min = 30.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(
-                            if (isSel) Color(0xFFFFD54F)
+                            if (isSel) AppAccent
                             else if (isDark) Color.White.copy(alpha = 0.06f)
                             else Color.Black.copy(alpha = 0.04f)
                         )
@@ -1475,7 +1276,9 @@ fun DetailedTableView(
                 ) {
                     Text(
                         label,
-                        fontSize = 10.sp,
+                        fontSize = 10.sp.scaledUpTo(1.2f),
+                        maxLines = 1,
+                        softWrap = false,
                         fontWeight = FontWeight.Bold,
                         color = if (isSel) Color.Black else Color.Gray
                     )
@@ -1492,7 +1295,9 @@ fun DetailedTableView(
             else -> groupData.hours
         }
 
-        val half = (slotsToShow.size + 1) / 2
+        // Крупный текст в две колонки не помещается
+        val singleColumn = isLargeText
+        val half = if (singleColumn) slotsToShow.size else (slotsToShow.size + 1) / 2
         val leftSlots = slotsToShow.take(half)
         val rightSlots = slotsToShow.drop(half)
 
@@ -1514,7 +1319,7 @@ fun DetailedTableView(
             }
 
             // Права колонка
-            Column(modifier = Modifier.weight(1f)) {
+            if (!singleColumn) Column(modifier = Modifier.weight(1f)) {
                 ScheduleTableHeader(groupData.id, isDark)
                 rightSlots.forEach { slot ->
                     ScheduleTableCell(
@@ -1534,7 +1339,7 @@ fun ScheduleTableHeader(queueId: String, isDark: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(26.dp)
+            .heightIn(min = 26.dp)
             .background(if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.05f))
             .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.1f)),
         verticalAlignment = Alignment.CenterVertically
@@ -1573,6 +1378,7 @@ fun ScheduleTableCell(
     val cellBg = when (slot.status) {
         PowerStatus.ON -> SegmentGreen.copy(alpha = if (isDark) 0.45f else 0.4f)
         PowerStatus.OFF -> SegmentRed.copy(alpha = if (isDark) 0.45f else 0.4f)
+        PowerStatus.SURE_OFF -> SegmentSureOff.copy(alpha = if (isDark) 0.7f else 0.55f)
         PowerStatus.MAYBE -> SegmentYellow.copy(alpha = if (isDark) 0.5f else 0.45f)
         PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage.copy(alpha = if (isDark) 0.5f else 0.55f)
     }
@@ -1580,7 +1386,8 @@ fun ScheduleTableCell(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            .heightIn(min = 28.dp)
+            .height(IntrinsicSize.Min)
             .border(0.5.dp, if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
             .then(if (isCurrentSlot) Modifier.border(1.5.dp, Color(0xFF2196F3)) else Modifier),
         verticalAlignment = Alignment.CenterVertically
@@ -1624,18 +1431,6 @@ fun DetailedPeriodsView(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         periods.forEach { period ->
             val isCurrentPeriod = isToday && (currentSlotIndex >= period.startSlot && currentSlotIndex < period.endSlot)
-            val periodColor = when (period.status) {
-                PowerStatus.ON -> SegmentGreen
-                PowerStatus.OFF -> SegmentRed
-                PowerStatus.MAYBE -> SegmentYellow
-                PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-            }
-            val statusTitle = when (period.status) {
-                PowerStatus.ON -> "Світло є"
-                PowerStatus.OFF -> "Відключено"
-                PowerStatus.MAYBE -> "Можливо"
-                PowerStatus.POSSIBLE_OUTAGE -> "Відключення можливе"
-            }
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -1645,58 +1440,53 @@ fun DetailedPeriodsView(
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(10.dp)
-                                .clip(CircleShape)
-                                .background(periodColor)
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(
-                                text = period.timeRange,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
-                                color = if (isDark) Color.White else Color.Black
-                            )
-                            Text(
-                                text = statusTitle,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = Color.Gray
-                            )
-                        }
-                    }
-
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isCurrentPeriod) {
-                            Surface(
-                                shape = RoundedCornerShape(100.dp),
-                                color = Color(0xFF2196F3).copy(alpha = 0.15f),
-                                modifier = Modifier.padding(end = 6.dp)
-                            ) {
-                                Text(
-                                    "Зараз",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF2196F3)
-                                )
-                            }
-                        }
+                    PeriodSummary(period, isDark, Modifier.weight(1f))
+                    if (isCurrentPeriod) {
                         Text(
-                            text = period.durationText,
-                            fontSize = 12.sp,
+                            "Зараз",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(100.dp))
+                                .background(Color(0xFF2196F3).copy(alpha = 0.15f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.Gray
+                            color = Color(0xFF2196F3)
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/** Состояние отдельной строкой, под ним время и длительность: так длинные названия не переносятся. */
+@Composable
+private fun PeriodSummary(period: SchedulePeriod, isDark: Boolean, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(width = 5.dp, height = 34.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(period.status.segmentColor)
+        )
+        Spacer(Modifier.width(12.dp))
+        Column {
+            Text(
+                period.status.title,
+                fontSize = 14.sp.scaledUpTo(1.2f),
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = if (isDark) Color.White else Color.Black
+            )
+            Text(
+                "${period.timeRange.unbroken()} · ${period.durationText.unbroken()}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isDark) Color(0xFFB4B8C5) else Color(0xFF5B6472)
+            )
         }
     }
 }
@@ -1789,16 +1579,15 @@ fun EmergencyOutagesCard(
         colors = CardDefaults.cardColors(containerColor = cardBg)
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            SpreadRow {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Icon(
                         imageVector = Icons.Default.WarningAmber,
                         contentDescription = null,
-                        tint = if (emergencyOutages.hasActiveOutages) SegmentRed else Color(0xFFFFD54F),
+                        tint = if (emergencyOutages.hasActiveOutages) SegmentRed else AppAccent,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -1886,6 +1675,7 @@ fun EmergencyOutagesCard(
                     ) {
                         Text(
                             text = "ГАВ • ГРАФІКИ АВАРІЙНИХ ВІДКЛЮЧЕНЬ",
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.Gray
@@ -1902,7 +1692,7 @@ fun EmergencyOutagesCard(
                     Spacer(Modifier.height(10.dp))
                     EmergencyQueueGrid(
                         items = emergencyOutages.gav,
-                        columns = 5,
+                        columns = if (isLargeText) 4 else 5,
                         isDark = isDark,
                         pulse = pulse
                     )
@@ -1919,6 +1709,7 @@ fun EmergencyOutagesCard(
                     ) {
                         Text(
                             text = "СГАВ • СПЕЦІАЛЬНІ ГАВ",
+                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
                             color = Color.Gray
@@ -1942,10 +1733,11 @@ fun EmergencyOutagesCard(
                 }
 
                 Spacer(Modifier.height(16.dp))
-                Row(
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     LegendItem(SegmentGreen, "НЕ ЗАСТОСОВАНО")
                     LegendItem(SegmentRed, "ДІЄ ВІДКЛЮЧЕННЯ")
@@ -2018,7 +1810,7 @@ private fun EmergencyQueueTile(
 
     Box(
         modifier = modifier
-            .height(38.dp)
+            .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(bgColor)
             .border(1.dp, borderColor, RoundedCornerShape(10.dp)),
@@ -2026,7 +1818,7 @@ private fun EmergencyQueueTile(
     ) {
         Text(
             text = item.displayName,
-            fontSize = if (item.displayName.length > 7) 9.5.sp else 10.5.sp,
+            fontSize = (if (item.displayName.length > 7) 9.5.sp else 10.5.sp).scaledUpTo(1.25f),
             fontWeight = if (item.isActive) FontWeight.Black else FontWeight.Bold,
             color = textColor,
             maxLines = 1,
@@ -2054,7 +1846,7 @@ fun InfoCard(lastUpdated: String, isDark: Boolean) {
                 Icon(
                     Icons.Default.Info,
                     contentDescription = null,
-                    tint = Color(0xFFFFD54F),
+                    tint = AppAccent,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(Modifier.width(8.dp))
@@ -2135,7 +1927,7 @@ private fun DocumentLinkButton(
                 Icon(
                     imageVector = Icons.Default.Description,
                     contentDescription = null,
-                    tint = Color(0xFFFFD54F),
+                    tint = AppAccent,
                     modifier = Modifier.size(18.dp)
                 )
                 Spacer(Modifier.width(10.dp))
@@ -2159,8 +1951,8 @@ private fun DocumentLinkButton(
 
 @Composable
 fun InfoRow(label: String, value: String, isDark: Boolean) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+    SpreadRow(modifier = Modifier.padding(vertical = if (isLargeText) 6.dp else 0.dp)) {
+        Text(label, modifier = Modifier.padding(end = 8.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
         // Текст значения должен быть белым в темной теме
         Text(value, fontSize = 11.sp, fontWeight = FontWeight.Black, color = if (isDark) Color.White else Color.Black)
     }
@@ -2203,7 +1995,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                 modifier = Modifier.padding(bottom = 24.dp)
             ) {
                 Surface(
-                    color = Color(0xFFFFD54F),
+                    color = AppAccent,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.size(40.dp)
                 ) {
@@ -2228,7 +2020,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
             Surface(
                 color = if (isDark) Color.White.copy(0.1f) else Color(0xFFF5F5F5),
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).height(IntrinsicSize.Min)
             ) {
                 Row(modifier = Modifier.padding(4.dp)) {
                     AppTheme.entries.forEach { themeOption: AppTheme ->
@@ -2238,7 +2030,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clickable { viewModel.setTheme(themeOption) },
-                            color = if (isSelected) Color(0xFFFFD54F) else Color.Transparent,
+                            color = if (isSelected) AppAccent else Color.Transparent,
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -2271,7 +2063,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                     checked = notificationsEnabled, // Берем значение из ViewModel
                     onCheckedChange = { viewModel.setNotificationsEnabled(it) }, // Отправляем во ViewModel
                     colors = SwitchDefaults.colors(
-                        checkedTrackColor = Color(0xFFFFD54F)
+                        checkedTrackColor = AppAccent
                     )
                 )
             }
@@ -2312,7 +2104,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                     onCheckedChange = { viewModel.setNotifyOnYellow(it) },
                     enabled = notificationsEnabled,
                     colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFD54F),
+                        checkedColor = AppAccent,
                         checkmarkColor = Color.Black,
                         uncheckedColor = Color.Gray
                     )
@@ -2320,13 +2112,13 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                 Spacer(Modifier.width(4.dp))
                 Column {
                     Text(
-                        "Сповіщати також про 'Можливо'",
+                        "Сповіщати і про жовті стани",
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = if (isDark) Color.White else Color.Black
                     )
                     Text(
-                        "Якщо увімкнено, таймер буде рахувати і до жовтої зони",
+                        "Після відключення: «Заживлення» або «Відключення можливе»",
                         fontSize = 10.sp,
                         color = Color.Gray
                     )
@@ -2350,7 +2142,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                     onCheckedChange = { viewModel.setNotifyTomorrowSchedule(it) },
                     enabled = notificationsEnabled,
                     colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFD54F),
+                        checkedColor = AppAccent,
                         checkmarkColor = Color.Black,
                         uncheckedColor = Color.Gray
                     )
@@ -2388,7 +2180,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                     onCheckedChange = { viewModel.setNotifyEmergencyOutages(it) },
                     enabled = notificationsEnabled,
                     colors = CheckboxDefaults.colors(
-                        checkedColor = Color(0xFFFFD54F),
+                        checkedColor = AppAccent,
                         checkmarkColor = Color.Black,
                         uncheckedColor = Color.Gray
                     )
@@ -2430,7 +2222,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 "Версія додатку",
                                 fontSize = 13.5.sp,
@@ -2450,7 +2242,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                             enabled = !isCheckingUpdate,
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = Color(0xFFFFD54F),
+                                containerColor = AppAccent,
                                 contentColor = Color.Black
                             ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
@@ -2494,6 +2286,7 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                             ) {
                                 Text(
                                     "Доступна версія ${settingsUpdateInfo!!.latestVersion}",
+                                    modifier = Modifier.weight(1f),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF00B862)
@@ -2515,8 +2308,8 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
             // Кнопка ЗБЕРЕГТИ
             Button(
                 onClick = onDismiss, // Просто закрывает шторку
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F)),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent),
                 shape = RoundedCornerShape(16.dp)
             ) {
                 Text("ГОТОВО", color = Color.Black, fontWeight = FontWeight.Black)
@@ -2538,8 +2331,8 @@ fun NotificationSlider(
 
     Column(modifier = Modifier.padding(vertical = 8.dp).alpha(alpha)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
-            Text(value, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFD54F))
+            Text(label, modifier = Modifier.weight(1f).padding(end = 8.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+            Text(value, maxLines = 1, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (isDark) AppAccent else Color(0xFF8A6D00))
         }
         Slider(
             value = currentValue, // ВАЖНО: это значение должно приходить извне
@@ -2549,7 +2342,7 @@ fun NotificationSlider(
             enabled = enabled,
             colors = SliderDefaults.colors(
                 thumbColor = if (isDark) Color.White else Color(0xFF424242),
-                activeTrackColor = Color(0xFFFFD54F)
+                activeTrackColor = AppAccent
             )
         )
     }
@@ -2568,7 +2361,7 @@ fun UpdateDialog(
         containerColor = if (isDark) Color(0xFF1B1E29) else Color.White,
         icon = {
             Surface(
-                color = Color(0xFFFFD54F),
+                color = AppAccent,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.size(44.dp)
             ) {
@@ -2638,7 +2431,7 @@ fun UpdateDialog(
                     uriHandler.openUri(updateInfo.downloadUrl)
                     onDismiss()
                 },
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFD54F), contentColor = Color.Black),
+                colors = ButtonDefaults.buttonColors(containerColor = AppAccent, contentColor = Color.Black),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Завантажити", fontWeight = FontWeight.Bold)

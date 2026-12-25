@@ -40,8 +40,6 @@ class ExampleUnitTest {
         val tomorrowGroup = GroupSchedule("1.1", tomorrowHours)
 
         val schedule = FullSchedule(
-            today = DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
-            tomorrow = DaySchedule(tomorrowDate, mapOf("1.1" to tomorrowGroup)),
             days = listOf(
                 DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
                 DaySchedule(tomorrowDate, mapOf("1.1" to tomorrowGroup))
@@ -69,8 +67,6 @@ class ExampleUnitTest {
         val todayGroup = GroupSchedule("1.1", todayHours)
 
         val schedule = FullSchedule(
-            today = DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
-            tomorrow = null,
             days = listOf(DaySchedule(todayDate, mapOf("1.1" to todayGroup))),
             lastUpdated = LocalDateTime.now()
         )
@@ -89,18 +85,17 @@ class ExampleUnitTest {
         val today = LocalDate.of(2026, 11, 5)
         val tomorrow = LocalDate.of(2026, 11, 6)
 
-        val scheduleWithoutTomorrow = FullSchedule(
-            today = DaySchedule(today, emptyMap()),
-            tomorrow = null
-        )
-        assertFalse(scheduleWithoutTomorrow.hasTomorrow)
+        val scheduleWithoutTomorrow = FullSchedule(days = listOf(DaySchedule(today, emptyMap())))
+        assertFalse(scheduleWithoutTomorrow.hasScheduleFor(tomorrow))
 
         val scheduleWithTomorrow = FullSchedule(
-            today = DaySchedule(today, emptyMap()),
-            tomorrow = DaySchedule(tomorrow, mapOf("3.1" to GroupSchedule("3.1", listOf(HourData(0, PowerStatus.ON)))))
+            days = listOf(
+                DaySchedule(today, emptyMap()),
+                DaySchedule(tomorrow, mapOf("3.1" to GroupSchedule("3.1", listOf(HourData(0, PowerStatus.ON)))))
+            )
         )
-        assertTrue(scheduleWithTomorrow.hasTomorrow)
-        assertEquals(tomorrow, scheduleWithTomorrow.tomorrow?.date)
+        assertTrue(scheduleWithTomorrow.hasScheduleFor(tomorrow))
+        assertEquals(tomorrow, scheduleWithTomorrow.getScheduleForDate(tomorrow)?.date)
     }
 
     @Test
@@ -113,7 +108,7 @@ class ExampleUnitTest {
             // Slot 2: PROBABLY_OFF followed by POSSIBLE_OUTAGE -> must remain MAYBE
             ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "PROBABLY_OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "POSSIBLE_OUTAGE"),
-            // Slot 3: OFF then SURE_OFF then POSSIBLE_OUTAGE -> must remain OFF
+            // Slot 3: OFF then SURE_OFF then POSSIBLE_OUTAGE -> must remain SURE_OFF
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "SURE_OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "POSSIBLE_OUTAGE"),
@@ -130,7 +125,7 @@ class ExampleUnitTest {
 
         assertEquals(PowerStatus.OFF, queue11.hours[0].status)
         assertEquals(PowerStatus.MAYBE, queue11.hours[1].status)
-        assertEquals(PowerStatus.OFF, queue11.hours[2].status)
+        assertEquals(PowerStatus.SURE_OFF, queue11.hours[2].status)
         assertEquals(PowerStatus.POSSIBLE_OUTAGE, queue11.hours[3].status)
         assertEquals(PowerStatus.ON, queue11.hours[4].status)
         assertEquals(PowerStatus.ON, queue11.hours[5].status)

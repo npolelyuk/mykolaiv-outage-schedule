@@ -1,6 +1,7 @@
 package com.example.lightmykolaiv
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -11,15 +12,11 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
-import java.time.ZoneId
 
-class ScraperRepository(context: Context) {
-    // Контекст оставляем для совместимости
+class ScraperRepository(private val context: Context) {
     companion object {
-        // Хранилище последнего загруженного графика и аварийных отключений
-        var lastLoadedSchedule: FullSchedule? = null
+        // Последние загруженные аварийные отключения (график хранит ScheduleStore)
         var lastLoadedEmergencyOutages: EmergencyOutageState? = null
-        val KYIV_ZONE: ZoneId = ZoneId.of("Europe/Kyiv")
 
         val queueMap = mapOf(
             "1.1" to 14, "1.2" to 15, "2.1" to 16, "2.2" to 17,
@@ -54,7 +51,8 @@ class ScraperRepository(context: Context) {
         }
 
         private fun mapTypeToStatus(type: String?): PowerStatus = when (type?.uppercase()?.trim()) {
-            "OFF", "SURE_OFF", "FORCE_OFF" -> PowerStatus.OFF
+            "SURE_OFF" -> PowerStatus.SURE_OFF
+            "OFF", "FORCE_OFF" -> PowerStatus.OFF
             "PROBABLY_OFF", "POSSIBLE_OFF" -> PowerStatus.MAYBE
             "POSSIBLE_OUTAGE" -> PowerStatus.POSSIBLE_OUTAGE
             "ON", "ENABLE", "NOT_PLAN", "OK" -> PowerStatus.ON
@@ -87,6 +85,20 @@ class ScraperRepository(context: Context) {
             return groupsMap
         }
 
+        /** Записи без распознанной даты пропускаем: угаданная дата показала бы чужой график. */
+        fun buildSchedule(response: List<ScheduleResponse>, updatedAt: LocalDateTime): FullSchedule {
+            val seriesByDate = mutableMapOf<LocalDate, MutableList<ScheduleSeries>>()
+            response.forEach { item ->
+                val date = parseDateFromApi(item.from) ?: return@forEach
+                seriesByDate.getOrPut(date) { mutableListOf() }.addAll(item.series)
+            }
+            return FullSchedule(
+                days = seriesByDate.map { (date, series) -> DaySchedule(date, buildGroupsFromSeries(series)) }
+                    .sortedBy { it.date },
+                lastUpdated = updatedAt
+            )
+        }
+
         fun mapOutageQueues(items: List<OutageQueueApiItem>, isSpecial: Boolean): List<EmergencyQueueItem> {
             return items
                 .filter { it.deleted == 0 }
@@ -107,46 +119,12 @@ class ScraperRepository(context: Context) {
         .build()
         .create(EnergyApiService::class.java)
 
+    /** Загружает и сохраняет график. Возвращает null, если загрузить не удалось. */
     suspend fun fetchSchedule(): FullSchedule? = withContext(Dispatchers.IO) {
         try {
-            val response = api.getActiveSchedule()
-            if (response.isEmpty()) return@withContext null
-
-            val todayDate = LocalDate.now(KYIV_ZONE)
-            val tomorrowDate = todayDate.plusDays(1)
-
-            // Группируем серии по дате
-            val seriesByDate = mutableMapOf<LocalDate, MutableList<ScheduleSeries>>()
-
-            response.forEachIndexed { index, item ->
-                val date = parseDateFromApi(item.from) ?: todayDate.plusDays(index.toLong())
-                val list = seriesByDate.getOrPut(date) { mutableListOf() }
-                list.addAll(item.series)
-            }
-
-            // Создаем DaySchedule для каждой даты
-            val daySchedules = seriesByDate.map { (date, series) ->
-                DaySchedule(
-                    date = date,
-                    groups = buildGroupsFromSeries(series)
-                )
-            }.sortedBy { it.date }
-
-            val todaySchedule = daySchedules.find { it.date == todayDate }
-                ?: daySchedules.firstOrNull()
-
-            val tomorrowSchedule = daySchedules.find { it.date == tomorrowDate }
-                ?: if (todaySchedule != null) daySchedules.find { it.date > todaySchedule.date } else null
-
-            val finalSchedule = FullSchedule(
-                today = todaySchedule,
-                tomorrow = tomorrowSchedule,
-                days = daySchedules,
-                lastUpdated = LocalDateTime.now()
-            )
-
-            lastLoadedSchedule = finalSchedule
-            finalSchedule
+            buildSchedule(api.getActiveSchedule(), kyivNow()).also { ScheduleStore.save(context, it) }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             e.printStackTrace()
             null
@@ -163,6 +141,10 @@ class ScraperRepository(context: Context) {
                     runCatching { api.getOutageQueuesByType(2) }.getOrNull()
                 }
 
+                val queuesDeferred = async {
+                    runCatching { api.getOutageQueuesByType(3) }.getOrNull()
+                }
+
                 val gavRaw = gavDeferred.await()
                 val sgavRaw = sgavDeferred.await()
 
@@ -173,7 +155,12 @@ class ScraperRepository(context: Context) {
                 val prev = lastLoadedEmergencyOutages
                 val state = EmergencyOutageState(
                     gav = gavRaw?.let { mapOutageQueues(it, isSpecial = false) } ?: prev?.gav.orEmpty(),
-                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty()
+                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty(),
+                    // Без прошлого значения: устаревшее «сейчас» хуже, чем никакого
+                    currentOutageQueues = queuesDeferred.await().orEmpty()
+                        .filter { it.deleted == 0 && it.enabled == 1 }
+                        .map { it.name.trim() }
+                        .toSet()
                 )
                 lastLoadedEmergencyOutages = state
                 state

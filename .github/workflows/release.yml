@@ -29,6 +29,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest --stacktrace
+
       - name: Decode Keystore
         if: ${{ env.KEYSTORE_BASE64 != '' }}
         env:
@@ -50,7 +53,7 @@ jobs:
           mkdir -p release-artifacts
           TAG_NAME="${{ github.ref_name }}"
           if [ -z "$TAG_NAME" ] || [ "$TAG_NAME" = "main" ]; then
-            TAG_NAME="v1.8.1"
+            TAG_NAME="v1.9.0"
           fi
           cp app/build/outputs/apk/release/app-release.apk "release-artifacts/LightMykolaiv-${TAG_NAME}.apk"
 
@@ -59,7 +62,16 @@ jobs:
             $0 ~ "^## \\[" ver "\\]" { found=1; next }
             found && /^## \[/ { exit }
             found { print }
-          ' CHANGELOG.md > release-notes.md
+          ' CHANGELOG.md > section.md
+
+          # Приложение показывает текст релиза в окне обновления, поэтому берём только краткий список.
+          awk '/^### Коротко/ { found=1; next } found && /^### / { exit } found { print }' section.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            cp section.md release-notes.md
+          fi
+          # Строки «**Full Changelog**:» приложение в окне обновления не показывает
+          echo >> release-notes.md
+          echo "**Full Changelog**: [докладний список змін](https://github.com/${{ github.repository }}/blob/${TAG_NAME}/CHANGELOG.md)" >> release-notes.md
 
       - name: Upload to GitHub Releases
         if: startsWith(github.ref, 'refs/tags/v')
@@ -67,6 +79,5 @@ jobs:
         with:
           files: release-artifacts/*.apk
           body_path: release-notes.md
-          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

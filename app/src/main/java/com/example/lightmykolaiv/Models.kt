@@ -2,9 +2,21 @@ package com.example.lightmykolaiv
 
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
+
+/** Графики публикуются по киевскому времени, поэтому «сегодня» и «сейчас» считаем по нему. */
+val KYIV_ZONE: ZoneId = try {
+    ZoneId.of("Europe/Kyiv")
+} catch (e: Exception) {
+    ZoneId.of("Europe/Kiev") // Старое имя зоны на устройствах без свежей базы часовых поясов
+}
+
+fun kyivNow(): LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 
 enum class PowerStatus {
-    ON, OFF, MAYBE, POSSIBLE_OUTAGE
+    ON, OFF, SURE_OFF, MAYBE, POSSIBLE_OUTAGE;
+
+    val isOutage: Boolean get() = this == OFF || this == SURE_OFF
 }
 
 enum class SelectedDay {
@@ -26,32 +38,17 @@ data class DaySchedule(
     val groups: Map<String, GroupSchedule> = emptyMap()
 )
 
+/** График по датам. День всегда ищется по дате, чтобы не выдать один день за другой. */
 data class FullSchedule(
-    val today: DaySchedule? = null,
-    val tomorrow: DaySchedule? = null,
     val days: List<DaySchedule> = emptyList(),
-    val lastUpdated: LocalDateTime = LocalDateTime.now(),
-    private val _fallbackGroups: Map<String, GroupSchedule> = emptyMap()
+    val lastUpdated: LocalDateTime? = null
 ) {
-    constructor(groups: Map<String, GroupSchedule>, lastUpdated: LocalDateTime = LocalDateTime.now()) : this(
-        today = DaySchedule(LocalDate.now(), groups),
-        tomorrow = null,
-        days = listOf(DaySchedule(LocalDate.now(), groups)),
-        lastUpdated = lastUpdated,
-        _fallbackGroups = groups
-    )
+    fun getScheduleForDate(date: LocalDate): DaySchedule? = days.find { it.date == date }
 
-    val groups: Map<String, GroupSchedule>
-        get() = today?.groups ?: days.firstOrNull()?.groups ?: _fallbackGroups
+    fun getGroup(date: LocalDate, queueKey: String): GroupSchedule? =
+        getScheduleForDate(date)?.groups?.get(queueKey)?.takeIf { it.hours.isNotEmpty() }
 
-    val hasTomorrow: Boolean
-        get() = tomorrow != null && tomorrow.groups.isNotEmpty()
-
-    fun getScheduleForDate(date: LocalDate): DaySchedule? {
-        if (today?.date == date) return today
-        if (tomorrow?.date == date) return tomorrow
-        return days.find { it.date == date }
-    }
+    fun hasScheduleFor(date: LocalDate): Boolean = getScheduleForDate(date)?.groups?.isNotEmpty() == true
 }
 
 data class NotificationSettings(
@@ -80,7 +77,9 @@ data class EmergencyQueueItem(
 
 data class EmergencyOutageState(
     val gav: List<EmergencyQueueItem> = emptyList(),
-    val sgav: List<EmergencyQueueItem> = emptyList()
+    val sgav: List<EmergencyQueueItem> = emptyList(),
+    /** Очереди графика (например, "1.1"), которые отключены прямо сейчас: «Поточне відключення» на сайте. */
+    val currentOutageQueues: Set<String> = emptySet()
 ) {
     val activeGav: List<EmergencyQueueItem> get() = gav.filter { it.isActive }
     val activeSgav: List<EmergencyQueueItem> get() = sgav.filter { it.isActive }

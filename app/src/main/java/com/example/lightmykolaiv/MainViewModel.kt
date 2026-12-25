@@ -2,18 +2,19 @@ package com.example.lightmykolaiv
 
 import android.app.Application
 import android.content.Context
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDateTime
-import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -40,16 +41,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setNotificationsEnabled(enabled: Boolean) {
         _notificationsEnabled.value = enabled
         saveToPrefs("notifications_enabled", enabled)
+        syncAlerts()
     }
 
     fun setMinutesBeforeOff(minutes: Int) {
         _minutesBeforeOff.value = minutes
         saveToPrefs("mins_off", minutes)
+        syncAlerts()
     }
 
     fun setMinutesBeforeOn(minutes: Int) {
         _minutesBeforeOn.value = minutes
         saveToPrefs("mins_on", minutes)
+        syncAlerts()
     }
 
     private val _notifyOnYellow = MutableStateFlow(false)
@@ -58,6 +62,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setNotifyOnYellow(enabled: Boolean) {
         _notifyOnYellow.value = enabled
         saveToPrefs("notify_on_yellow", enabled)
+        syncAlerts()
     }
 
     private val _notifyTomorrowSchedule = MutableStateFlow(true)
@@ -84,13 +89,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val selectedSubGroup = _selectedSubGroup.asStateFlow()
     private val _selectedDay = MutableStateFlow(SelectedDay.TODAY)
     val selectedDay = _selectedDay.asStateFlow()
-    private val _schedule = MutableStateFlow(FullSchedule())
+    private val _schedule = MutableStateFlow(ScheduleStore.load(application) ?: FullSchedule())
     val schedule = _schedule.asStateFlow()
+    // Последняя попытка загрузить график не удалась, на экране сохранённые данные (если есть)
+    private val _scheduleLoadFailed = MutableStateFlow(false)
+    val scheduleLoadFailed = _scheduleLoadFailed.asStateFlow()
     private val _emergencyOutages = MutableStateFlow(ScraperRepository.lastLoadedEmergencyOutages ?: EmergencyOutageState())
     val emergencyOutages = _emergencyOutages.asStateFlow()
     private val _isLoading = MutableStateFlow(false)
     val isLoading = _isLoading.asStateFlow()
-    private val _currentTime = MutableStateFlow(LocalDateTime.now())
+    private val _currentTime = MutableStateFlow(kyivNow())
     val currentTime = _currentTime.asStateFlow()
 
     val currentQueueKey = combine(selectedGroup, selectedSubGroup) { g, sg -> "$g.$sg" }
@@ -133,7 +141,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         // Таймер обновления текущего времени в UI
         viewModelScope.launch {
             while (true) {
-                _currentTime.value = LocalDateTime.now()
+                _currentTime.value = kyivNow()
                 delay(1000)
             }
         }
@@ -209,11 +217,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     private fun updateWidget() {
         viewModelScope.launch {
-            try {
-                PowerWidget().updateAll(getApplication()) //
-            } catch (e: Exception) {
-                // Игнорируем ошибки инициализации виджета
-            }
+            PowerWidget.refreshAll(getApplication())
+        }
+    }
+
+    private var alertSyncJob: Job? = null
+
+    // С задержкой: пока двигают слайдер, промежуточные значения не должны вызвать уведомление
+    private fun syncAlerts() {
+        alertSyncJob?.cancel()
+        alertSyncJob = viewModelScope.launch {
+            delay(1500)
+            withContext(Dispatchers.IO) { OutageAlertScheduler.sync(getApplication()) }
         }
     }
 
@@ -221,12 +236,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _selectedGroup.value = group
         saveToPrefs("selected_group", group)
         updateWidget()
+        syncAlerts()
     }
 
     fun setSubGroup(subGroup: Int) {
         _selectedSubGroup.value = subGroup
         saveToPrefs("selected_subgroup", subGroup)
         updateWidget()
+        syncAlerts()
     }
 
     fun setSelectedDay(day: SelectedDay) {
@@ -240,24 +257,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val scheduleDeferred = async { repository.fetchSchedule() }
                 val emergencyDeferred = async { repository.fetchEmergencyOutages() }
 
-                scheduleDeferred.await()?.let {
+                val fetched = scheduleDeferred.await()
+                _scheduleLoadFailed.value = fetched == null
+                fetched?.let {
                     _schedule.value = it
-                    updateWidget() // ДОБАВИТЬ: чтобы виджет узнал о новых данных
+                    updateWidget()
+                    syncAlerts()
                     val queueKey = "${_selectedGroup.value}.${_selectedSubGroup.value}"
                     NotificationWorker.checkAndNotifyTomorrow(getApplication(), it, queueKey)
                 }
 
-                emergencyDeferred.await()?.let {
-                    _emergencyOutages.value = it
-                    NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), it)
+                val emergency = emergencyDeferred.await()
+                if (emergency != null) {
+                    _emergencyOutages.value = emergency
+                    NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), emergency)
+                } else {
+                    _emergencyOutages.update { it.copy(currentOutageQueues = emptySet()) }
                 }
             }
             _isLoading.value = false
         }
-    }
-
-    fun getTimeUntilNextChange(queueKey: String): TimeUntilChange? {
-        return calculateTimeUntilChange(_schedule.value, queueKey, _currentTime.value)
     }
 
     companion object {
@@ -269,15 +288,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val todayDate = now.toLocalDate()
             val tomorrowDate = todayDate.plusDays(1)
 
-            val todayGroup = scheduleValue.getScheduleForDate(todayDate)?.groups?.get(queueKey)
-                ?: scheduleValue.today?.groups?.get(queueKey)
-                ?: scheduleValue.groups[queueKey]
-                ?: return null
-
-            if (todayGroup.hours.isEmpty()) return null
-
-            val tomorrowGroup = scheduleValue.getScheduleForDate(tomorrowDate)?.groups?.get(queueKey)
-                ?: if (scheduleValue.today?.date == todayDate) scheduleValue.tomorrow?.groups?.get(queueKey) else null
+            val todayGroup = scheduleValue.getGroup(todayDate, queueKey) ?: return null
+            val tomorrowGroup = scheduleValue.getGroup(tomorrowDate, queueKey)
 
             // Индекс текущего 30-минутного слота (0-47)
             val currentSlotIndex = now.hour * 2 + if (now.minute >= 30) 1 else 0
@@ -313,7 +325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (nextStatus == currentStatus) {
                 nextStatus = when (currentStatus) {
                     PowerStatus.ON -> PowerStatus.OFF
-                    PowerStatus.OFF -> PowerStatus.ON
+                    PowerStatus.OFF, PowerStatus.SURE_OFF -> PowerStatus.ON
                     PowerStatus.MAYBE -> PowerStatus.ON
                     PowerStatus.POSSIBLE_OUTAGE -> PowerStatus.ON
                 }
