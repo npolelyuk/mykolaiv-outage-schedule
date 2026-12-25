@@ -1,7 +1,5 @@
 package com.example.lightmykolaiv
 
-import kotlinx.coroutines.MainScope
-import kotlinx.coroutines.launch
 import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -50,7 +48,6 @@ import java.util.concurrent.TimeUnit
 import android.content.Intent
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.activity.viewModels
-import androidx.glance.appwidget.updateAll
 
 
 enum class AppTheme {LIGHT, DARK, AUTO}
@@ -111,16 +108,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // Метод для мгновенной команды виджету перерисоваться
-    private fun updateWidgetNow() {
-        MainScope().launch {
-            try {
-                PowerWidget().updateAll(applicationContext)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
-    }
     private fun checkNotificationPermissions() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -179,22 +166,21 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
         viewModel.getTimeUntilNextChange(queueKey)
     }
 
-    val todayDate = schedule.today?.date ?: currentTime.toLocalDate()
-    val tomorrowDate = schedule.tomorrow?.date ?: todayDate.plusDays(1)
+    val scheduleLoadFailed by viewModel.scheduleLoadFailed.collectAsState()
+    val todayDate = currentTime.toLocalDate()
+    val tomorrowDate = todayDate.plusDays(1)
 
     // Анимация цвета карточки статуса
     val currentSlotIndex = currentTime.hour * 2 + if (currentTime.minute >= 30) 1 else 0
-    val todayGroupData = schedule.getScheduleForDate(currentTime.toLocalDate())?.groups?.get(queueKey)
-        ?: schedule.today?.groups?.get(queueKey)
-        ?: schedule.groups[queueKey]
-    val currentStatus = todayGroupData?.hours?.getOrNull(currentSlotIndex)?.status
-        ?: PowerStatus.MAYBE
+    val todayGroupData = schedule.getGroup(todayDate, queueKey)
+    val currentStatus = todayGroupData?.hours?.getOrNull(currentSlotIndex)?.status // null, если графика на сегодня нет
 
     val targetColor = when (currentStatus) {
         PowerStatus.ON -> AppGreen
         PowerStatus.OFF -> AppRed
         PowerStatus.MAYBE -> AppYellow
         PowerStatus.POSSIBLE_OUTAGE -> AppPossibleOutage
+        null -> Color(0xFF5B6472)
     }
 
     val animatedStatusColor by animateColorAsState(
@@ -205,9 +191,8 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
 
     var showLinksSheet by remember { mutableStateOf(false) }
 
-    val lastUpdatedTime = remember(schedule.lastUpdated) {
-        schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm"))
-    }
+    val lastUpdatedTime = formatLastUpdated(schedule.lastUpdated, todayDate, "HH:mm")
+    val lastUpdatedFull = formatLastUpdated(schedule.lastUpdated, todayDate, "HH:mm:ss")
 
     Box(modifier = Modifier.fillMaxSize().background(bgColor)) {
         Scaffold(
@@ -270,6 +255,13 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                         lastUpdatedTime = lastUpdatedTime
                     )
 
+                    if (scheduleLoadFailed) {
+                        LoadFailedBanner(
+                            savedAt = if (schedule.days.isEmpty()) null else lastUpdatedTime,
+                            isDark = isDark
+                        )
+                    }
+
                     AnimatedVisibility(
                         visible = emergencyOutages.hasActiveOutages,
                         enter = expandVertically() + fadeIn(),
@@ -293,7 +285,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     DaySelector(
                         selectedDay = selectedDay,
                         onDaySelected = { viewModel.setSelectedDay(it) },
-                        hasTomorrow = schedule.hasTomorrow,
+                        hasTomorrow = schedule.hasScheduleFor(tomorrowDate),
                         todayDate = todayDate,
                         tomorrowDate = tomorrowDate,
                         isDark = isDark
@@ -301,7 +293,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
 
                     val displayedGroupData = when (selectedDay) {
                         SelectedDay.TODAY -> todayGroupData
-                        SelectedDay.TOMORROW -> schedule.tomorrow?.groups?.get(queueKey)
+                        SelectedDay.TOMORROW -> schedule.getGroup(tomorrowDate, queueKey)
                     }
 
                     val dayTitle = when (selectedDay) {
@@ -312,7 +304,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     ScheduleTimeline(
                         groupData = displayedGroupData,
                         now = currentTime,
-                        lastUpdated = schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+                        lastUpdated = lastUpdatedFull,
                         isDark = isDark,
                         isToday = (selectedDay == SelectedDay.TODAY),
                         dayTitle = dayTitle,
@@ -325,7 +317,7 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     )
 
                     InfoCard(
-                        schedule.lastUpdated.format(DateTimeFormatter.ofPattern("HH:mm:ss")),
+                        lastUpdatedFull,
                         isDark = isDark
                     )
 
@@ -641,10 +633,40 @@ private fun LinkItemCard(
     }
 }
 
+private fun formatLastUpdated(updatedAt: java.time.LocalDateTime?, today: LocalDate, timePattern: String): String {
+    if (updatedAt == null) return "--:--"
+    val pattern = if (updatedAt.toLocalDate() == today) timePattern else "dd.MM HH:mm"
+    return updatedAt.format(DateTimeFormatter.ofPattern(pattern))
+}
+
+/** [savedAt] — время сохранённого графика или null, если сохранённого нет. */
+@Composable
+fun LoadFailedBanner(savedAt: String?, isDark: Boolean) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = if (isDark) Color(0xFF3A2F12) else Color(0xFFFFF3CD)
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
+            Text(
+                "Не вдалося оновити графік",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) Color.White else Color.Black
+            )
+            Text(
+                if (savedAt != null) "Показано збережені дані, оновлені: $savedAt" else "Перевірте інтернет і спробуйте ще раз",
+                fontSize = 11.5.sp,
+                color = if (isDark) Color.White.copy(alpha = 0.75f) else Color.DarkGray
+            )
+        }
+    }
+}
+
 @Composable
 fun StatusCard(
     bgColor: Color,
-    status: PowerStatus,
+    status: PowerStatus?,
     queue: String,
     countdown: TimeUntilChange?,
     lastUpdatedTime: String
@@ -708,8 +730,9 @@ fun StatusCard(
                         PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
                         PowerStatus.MAYBE -> "МОЖЛИВО"
                         PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВЕ\nВІДКЛЮЧЕННЯ"
+                        null -> "НЕМАЄ ГРАФІКА\nНА СЬОГОДНІ"
                     },
-                    fontSize = if (status == PowerStatus.POSSIBLE_OUTAGE) 32.sp else 42.sp,
+                    fontSize = if (status == null || status == PowerStatus.POSSIBLE_OUTAGE) 32.sp else 42.sp,
                     lineHeight = 36.sp,
                     maxLines = 2,
                     textAlign = TextAlign.Center,
@@ -1079,7 +1102,7 @@ fun ScheduleTimeline(
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Графік на завтра ще не оприлюднено",
+                        if (isToday) "Графік на сьогодні недоступний" else "Графік на завтра ще не оприлюднено",
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                         color = if (isDark) Color.White else Color.Black,
@@ -1087,7 +1110,8 @@ fun ScheduleTimeline(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Миколаївобленерго зазвичай публікує графік на наступний день після 18:00–20:00.",
+                        if (isToday) "Актуального графіка на сьогодні немає. Спробуйте оновити дані або перевірте сайт обленерго."
+                        else "Миколаївобленерго зазвичай публікує графік на наступний день після 18:00–20:00.",
                         fontSize = 11.sp,
                         color = Color.Gray,
                         textAlign = TextAlign.Center

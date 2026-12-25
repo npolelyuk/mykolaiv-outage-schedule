@@ -24,8 +24,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -199,20 +197,10 @@ class WidgetConfigActivity : ComponentActivity() {
             prefs.edit().putString("widget_queue_$appWidgetId", queueKey).commit()
         }
 
-        CoroutineScope(Dispatchers.Main).launch {
-            try {
-                if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
-                    val glanceId = GlanceAppWidgetManager(this@WidgetConfigActivity).getGlanceIdBy(appWidgetId)
-                    PowerWidget().update(this@WidgetConfigActivity, glanceId)
-                }
-            } catch (e: Exception) {
-                // ignore
-            }
-            try {
-                PowerWidget().updateAll(this@WidgetConfigActivity)
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        // Не привязываем к Activity: она закроется раньше, чем виджет перерисуется
+        val appContext = applicationContext
+        CoroutineScope(Dispatchers.Default).launch {
+            PowerWidget.refreshAll(appContext)
         }
 
         val resultValue = Intent().apply {

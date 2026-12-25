@@ -40,8 +40,6 @@ class ExampleUnitTest {
         val tomorrowGroup = GroupSchedule("1.1", tomorrowHours)
 
         val schedule = FullSchedule(
-            today = DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
-            tomorrow = DaySchedule(tomorrowDate, mapOf("1.1" to tomorrowGroup)),
             days = listOf(
                 DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
                 DaySchedule(tomorrowDate, mapOf("1.1" to tomorrowGroup))
@@ -69,8 +67,6 @@ class ExampleUnitTest {
         val todayGroup = GroupSchedule("1.1", todayHours)
 
         val schedule = FullSchedule(
-            today = DaySchedule(todayDate, mapOf("1.1" to todayGroup)),
-            tomorrow = null,
             days = listOf(DaySchedule(todayDate, mapOf("1.1" to todayGroup))),
             lastUpdated = LocalDateTime.now()
         )
@@ -89,18 +85,17 @@ class ExampleUnitTest {
         val today = LocalDate.of(2026, 11, 5)
         val tomorrow = LocalDate.of(2026, 11, 6)
 
-        val scheduleWithoutTomorrow = FullSchedule(
-            today = DaySchedule(today, emptyMap()),
-            tomorrow = null
-        )
-        assertFalse(scheduleWithoutTomorrow.hasTomorrow)
+        val scheduleWithoutTomorrow = FullSchedule(days = listOf(DaySchedule(today, emptyMap())))
+        assertFalse(scheduleWithoutTomorrow.hasScheduleFor(tomorrow))
 
         val scheduleWithTomorrow = FullSchedule(
-            today = DaySchedule(today, emptyMap()),
-            tomorrow = DaySchedule(tomorrow, mapOf("3.1" to GroupSchedule("3.1", listOf(HourData(0, PowerStatus.ON)))))
+            days = listOf(
+                DaySchedule(today, emptyMap()),
+                DaySchedule(tomorrow, mapOf("3.1" to GroupSchedule("3.1", listOf(HourData(0, PowerStatus.ON)))))
+            )
         )
-        assertTrue(scheduleWithTomorrow.hasTomorrow)
-        assertEquals(tomorrow, scheduleWithTomorrow.tomorrow?.date)
+        assertTrue(scheduleWithTomorrow.hasScheduleFor(tomorrow))
+        assertEquals(tomorrow, scheduleWithTomorrow.getScheduleForDate(tomorrow)?.date)
     }
 
     @Test

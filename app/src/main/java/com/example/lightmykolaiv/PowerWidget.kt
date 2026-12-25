@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.glance.*
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.clickable
@@ -21,9 +22,14 @@ import androidx.glance.appwidget.*
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.layout.*
 import androidx.glance.text.*
 import androidx.glance.unit.ColorProvider
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
@@ -39,29 +45,29 @@ class PowerWidget : GlanceAppWidget() {
             -1
         }
 
-        if (ScraperRepository.lastLoadedSchedule == null) {
-            try {
-                ScraperRepository(context).fetchSchedule()
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
+        if (withContext(Dispatchers.IO) { ScheduleStore.load(context) } == null) {
+            ScraperRepository(context).fetchSchedule()
         }
 
         provideContent {
+            // Чтение состояния подписывает содержимое на refreshAll(). Без него уже запущенная
+            // сессия Glance не перечитывает ни очередь, ни график.
+            currentState(REFRESH_KEY)
+
             val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
             val customQueue = if (appWidgetId != -1) prefs.getString("widget_queue_$appWidgetId", null) else null
             val queueKey = customQueue ?: "${prefs.getInt("selected_group", 1)}.${prefs.getInt("selected_subgroup", 1)}"
 
-            val schedule = ScraperRepository.lastLoadedSchedule
-            val todayGroup = schedule?.today?.groups?.get(queueKey) ?: schedule?.groups?.get(queueKey)
-            val hours = todayGroup?.hours ?: emptyList()
+            val schedule = ScheduleStore.load(context)
+            val nowDateTime = kyivNow()
+            val now = nowDateTime.toLocalTime()
+            val hours = schedule?.getGroup(nowDateTime.toLocalDate(), queueKey)?.hours ?: emptyList()
 
-            val now = LocalTime.now()
             val currentSlotIndex = now.hour * 2 + if (now.minute >= 30) 1 else 0
-            val currentStatus = hours.find { it.hour == currentSlotIndex }?.status ?: PowerStatus.MAYBE
+            val currentStatus = hours.find { it.hour == currentSlotIndex }?.status
 
             // Расчет времени до смены зоны
-            val timeLeft = calculateTimeLeft(schedule, queueKey, now)
+            val timeLeft = calculateTimeLeft(schedule, queueKey, nowDateTime)
 
             // Текущее время (например 20:29)
             val currentTimeText = now.format(DateTimeFormatter.ofPattern("HH:mm"))
@@ -92,7 +98,7 @@ class PowerWidget : GlanceAppWidget() {
         context: Context,
         appWidgetId: Int,
         queueKey: String,
-        currentStatus: PowerStatus,
+        currentStatus: PowerStatus?, // null, если графика на сегодня нет
         currentTimeText: String,
         timeLeft: String,
         timelineBitmap: Bitmap,
@@ -108,7 +114,7 @@ class PowerWidget : GlanceAppWidget() {
 
         val badgeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
         val timeFont = if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp
-        val statusFont = if (currentStatus == PowerStatus.POSSIBLE_OUTAGE) {
+        val statusFont = if (currentStatus == null || currentStatus == PowerStatus.POSSIBLE_OUTAGE) {
             if (isVerySmall) 16.sp else if (isCompact) 19.sp else 24.sp
         } else {
             if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
@@ -139,6 +145,7 @@ class PowerWidget : GlanceAppWidget() {
             PowerStatus.OFF -> Color(0xFFF0283C)   // Красный 1 в 1 с картинки
             PowerStatus.MAYBE -> Color(0xFFE88A1A) // Стильный янтарный
             PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе)
+            null -> Color(0xFF5B6472) // Нейтральный серый: графика нет
         }
 
         val statusText = when (currentStatus) {
@@ -146,6 +153,7 @@ class PowerWidget : GlanceAppWidget() {
             PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
             PowerStatus.MAYBE -> "МОЖЛИВО"
             PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
+            null -> "НЕМАЄ ГРАФІКА"
         }
 
         val segmentDotColor = when (currentPeriod?.status) {
@@ -525,12 +533,12 @@ class PowerWidget : GlanceAppWidget() {
         return periods
     }
 
-    private fun calculateTimeLeft(schedule: FullSchedule?, queueKey: String, now: LocalTime): String {
-        val todayGroup = schedule?.today?.groups?.get(queueKey) ?: schedule?.groups?.get(queueKey) ?: return ""
+    private fun calculateTimeLeft(schedule: FullSchedule?, queueKey: String, now: LocalDateTime): String {
+        val todayGroup = schedule?.getGroup(now.toLocalDate(), queueKey) ?: return ""
         val currentSlotIndex = now.hour * 2 + if (now.minute >= 30) 1 else 0
         val currentStatus = todayGroup.hours.find { it.hour == currentSlotIndex }?.status ?: return ""
 
-        val tomorrowGroup = schedule?.tomorrow?.groups?.get(queueKey)
+        val tomorrowGroup = schedule.getGroup(now.toLocalDate().plusDays(1), queueKey)
         val todayHours = todayGroup.hours
         val tomorrowHours = tomorrowGroup?.hours
 
@@ -561,6 +569,29 @@ class PowerWidget : GlanceAppWidget() {
         val m = diffMinutes % 60
 
         return if (h > 0) "${h}г ${m}хв" else "${m}хв"
+    }
+
+    companion object {
+        private val REFRESH_KEY = longPreferencesKey("refresh")
+
+        /**
+         * Перерисовывает все виджеты со свежими настройками и графиком.
+         * Обычного update() мало: если сессия Glance ещё жива, он перерисует виджет
+         * только при изменении состояния, поэтому меняем его при каждом вызове.
+         */
+        suspend fun refreshAll(context: Context) {
+            try {
+                val widget = PowerWidget()
+                GlanceAppWidgetManager(context).getGlanceIds(PowerWidget::class.java).forEach { id ->
+                    updateAppWidgetState(context, id) { it[REFRESH_KEY] = System.nanoTime() }
+                    widget.update(context, id)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
     }
 }
 
@@ -594,20 +625,9 @@ class RefreshWidgetAction : ActionCallback {
         glanceId: GlanceId,
         parameters: ActionParameters
     ) {
-        try {
-            val schedule = ScraperRepository(context).fetchSchedule()
-            if (schedule != null) {
-                ScraperRepository.lastLoadedSchedule = schedule
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        try {
-            PowerWidget().update(context, glanceId)
-        } catch (e: Exception) {
-            // ignore
-        }
-        PowerWidget().updateAll(context)
+        ScraperRepository(context).fetchSchedule()
+        PowerWidget.refreshAll(context)
+        withContext(Dispatchers.IO) { OutageAlertScheduler.sync(context) }
     }
 }
 
