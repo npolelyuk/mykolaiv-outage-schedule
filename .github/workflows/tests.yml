@@ -32,5 +32,6 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run unit tests and build debug APK
-        run: ./gradlew testDebugUnitTest assembleDebug --stacktrace
+      # Релизную сборку проверяем тоже: у неё могут быть другие версии библиотек
+      - name: Run unit tests and build APKs
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --stacktrace
