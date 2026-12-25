@@ -267,17 +267,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     NotificationWorker.checkAndNotifyTomorrow(getApplication(), it, queueKey)
                 }
 
-                emergencyDeferred.await()?.let {
-                    _emergencyOutages.value = it
-                    NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), it)
+                val emergency = emergencyDeferred.await()
+                if (emergency != null) {
+                    _emergencyOutages.value = emergency
+                    NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), emergency)
+                } else {
+                    _emergencyOutages.update { it.copy(currentOutageQueues = emptySet()) }
                 }
             }
             _isLoading.value = false
         }
-    }
-
-    fun getTimeUntilNextChange(queueKey: String): TimeUntilChange? {
-        return calculateTimeUntilChange(_schedule.value, queueKey, _currentTime.value)
     }
 
     companion object {
@@ -326,7 +325,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (nextStatus == currentStatus) {
                 nextStatus = when (currentStatus) {
                     PowerStatus.ON -> PowerStatus.OFF
-                    PowerStatus.OFF -> PowerStatus.ON
+                    PowerStatus.OFF, PowerStatus.SURE_OFF -> PowerStatus.ON
                     PowerStatus.MAYBE -> PowerStatus.ON
                     PowerStatus.POSSIBLE_OUTAGE -> PowerStatus.ON
                 }

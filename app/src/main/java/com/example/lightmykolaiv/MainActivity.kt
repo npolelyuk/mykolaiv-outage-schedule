@@ -51,13 +51,10 @@ import androidx.activity.viewModels
 
 
 enum class AppTheme {LIGHT, DARK, AUTO}
-// Цветовая палитра точно как на виджете
-val AppGreen = Color(0xFF00B862)  // Зелений (Світло є) - фон карточки ON
-val AppRed = Color(0xFFF0283C)    // Червоний (Відключено) - фон карточки OFF
-val AppYellow = Color(0xFFE88A1A) // Бурштиновий (Можливо) - фон карточки MAYBE
-val AppPossibleOutage = Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе) - фон карточки POSSIBLE_OUTAGE
+// Цвета шкалы графика (фон главной карточки см. в StatusStyle.kt)
 val SegmentGreen = Color(0xFF00D26A)  // Зелений сегмент шкали (ON)
 val SegmentRed = Color(0xFFF0283C)    // Червоний сегмент шкали (OFF)
+val SegmentSureOff = Color(0xFFB3162C) // Темно-червоний сегмент шкали (SURE_OFF)
 val SegmentYellow = Color(0xFFFFC107) // Жовтий сегмент шкали (MAYBE)
 val SegmentPossibleOutage = Color(0xFFFFF176) // Світло-жовтий сегмент шкали (POSSIBLE_OUTAGE)
 val AppWhite = Color(0xFFFFFFFF)
@@ -162,32 +159,11 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
     val textColor = if (isDark) Color.White else Color.Black
     val secondaryTextColor = if (isDark) Color(0xFF9496A1) else Color.Gray
 
-    val timeUntilChange = remember(currentTime, queueKey, schedule) {
-        viewModel.getTimeUntilNextChange(queueKey)
-    }
-
     val scheduleLoadFailed by viewModel.scheduleLoadFailed.collectAsState()
     val todayDate = currentTime.toLocalDate()
     val tomorrowDate = todayDate.plusDays(1)
 
-    // Анимация цвета карточки статуса
-    val currentSlotIndex = currentTime.hour * 2 + if (currentTime.minute >= 30) 1 else 0
     val todayGroupData = schedule.getGroup(todayDate, queueKey)
-    val currentStatus = todayGroupData?.hours?.getOrNull(currentSlotIndex)?.status // null, если графика на сегодня нет
-
-    val targetColor = when (currentStatus) {
-        PowerStatus.ON -> AppGreen
-        PowerStatus.OFF -> AppRed
-        PowerStatus.MAYBE -> AppYellow
-        PowerStatus.POSSIBLE_OUTAGE -> AppPossibleOutage
-        null -> Color(0xFF5B6472)
-    }
-
-    val animatedStatusColor by animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(durationMillis = 600),
-        label = "colorAnimation"
-    )
 
     var showLinksSheet by remember { mutableStateOf(false) }
 
@@ -248,19 +224,15 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     StatusCard(
-                        bgColor = animatedStatusColor,
-                        status = currentStatus,
+                        overview = buildStatusOverview(schedule, queueKey, currentTime),
                         queue = queueKey,
-                        countdown = timeUntilChange,
-                        lastUpdatedTime = lastUpdatedTime
+                        now = currentTime,
+                        lastUpdated = if (schedule.lastUpdated == null) null else lastUpdatedTime,
+                        isOutageNow = queueKey in emergencyOutages.currentOutageQueues,
+                        loadFailed = scheduleLoadFailed,
+                        isLoading = isLoading,
+                        onRetry = { viewModel.refreshSchedule() }
                     )
-
-                    if (scheduleLoadFailed) {
-                        LoadFailedBanner(
-                            savedAt = if (schedule.days.isEmpty()) null else lastUpdatedTime,
-                            isDark = isDark
-                        )
-                    }
 
                     AnimatedVisibility(
                         visible = emergencyOutages.hasActiveOutages,
@@ -639,178 +611,6 @@ private fun formatLastUpdated(updatedAt: java.time.LocalDateTime?, today: LocalD
     return updatedAt.format(DateTimeFormatter.ofPattern(pattern))
 }
 
-/** [savedAt] — время сохранённого графика или null, если сохранённого нет. */
-@Composable
-fun LoadFailedBanner(savedAt: String?, isDark: Boolean) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        color = if (isDark) Color(0xFF3A2F12) else Color(0xFFFFF3CD)
-    ) {
-        Column(modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp)) {
-            Text(
-                "Не вдалося оновити графік",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = if (isDark) Color.White else Color.Black
-            )
-            Text(
-                if (savedAt != null) "Показано збережені дані, оновлені: $savedAt" else "Перевірте інтернет і спробуйте ще раз",
-                fontSize = 11.5.sp,
-                color = if (isDark) Color.White.copy(alpha = 0.75f) else Color.DarkGray
-            )
-        }
-    }
-}
-
-@Composable
-fun StatusCard(
-    bgColor: Color,
-    status: PowerStatus?,
-    queue: String,
-    countdown: TimeUntilChange?,
-    lastUpdatedTime: String
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(316.dp)
-            .shadow(12.dp, RoundedCornerShape(40.dp)),
-        shape = RoundedCornerShape(40.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor)
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            // ВЕРХНЯЯ ПАНЕЛЬ (Очередь и Время обновления)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top
-            ) {
-                Surface(
-                    color = Color.White.copy(alpha = 0.2f),
-                    shape = RoundedCornerShape(100.dp)
-                ) {
-                    Text(
-                        "ЧЕРГА $queue",
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                }
-
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("ОНОВЛЕНО", fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color.White.copy(alpha = 0.7f))
-                    Text(
-                        lastUpdatedTime,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(10.dp))
-
-            // ЦЕНТРАЛЬНЫЙ БЛОК (фиксированная высота, чтобы 1 и 2 строки не сдвигали таймер)
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = when (status) {
-                        PowerStatus.ON -> "СВІТЛО Є"
-                        PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-                        PowerStatus.MAYBE -> "МОЖЛИВО"
-                        PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВЕ\nВІДКЛЮЧЕННЯ"
-                        null -> "НЕМАЄ ГРАФІКА\nНА СЬОГОДНІ"
-                    },
-                    fontSize = if (status == null || status == PowerStatus.POSSIBLE_OUTAGE) 32.sp else 42.sp,
-                    lineHeight = 36.sp,
-                    maxLines = 2,
-                    textAlign = TextAlign.Center,
-                    fontWeight = FontWeight.Black,
-                    style = androidx.compose.ui.text.TextStyle(fontStyle = androidx.compose.ui.text.font.FontStyle.Italic),
-                    color = Color.White
-                )
-            }
-
-            Spacer(Modifier.height(4.dp))
-
-            Text(
-                text = countdown?.let { "%d:%02d:%02d".format(it.hours, it.minutes, it.seconds) } ?: "--:--:--",
-                fontSize = 58.sp,
-                fontWeight = FontWeight.Black,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Text(
-                "ДО ЗМІНИ СТАНУ",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White.copy(alpha = 0.8f)
-            )
-        }
-    }
-}
-
-@Composable
-fun ScheduleCard(groupData: GroupSchedule?, lastUpdate: String) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = Color.White
-    ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("ГРАФІК НА ДОБУ", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextGray)
-                Text("Оновлено: $lastUpdate", fontSize = 10.sp, color = TextGray)
-            }
-
-            Spacer(Modifier.height(16.dp))
-
-            // Полоска графика с разделителями
-            Row(modifier = Modifier.fillMaxWidth().height(42.dp).clip(RoundedCornerShape(12.dp))) {
-                groupData?.hours?.forEach { h ->
-                    Box(modifier = Modifier
-                        .weight(1f).fillMaxHeight()
-                        .background(when(h.status) {
-                            PowerStatus.ON -> SegmentGreen
-                            PowerStatus.OFF -> SegmentRed
-                            PowerStatus.MAYBE -> SegmentYellow
-                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                        })
-                        .border(0.5.dp, Color.White.copy(alpha = 0.2f)) // Тонкие разделители
-                    )
-                }
-            }
-
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                listOf("0:00", "4:00", "8:00", "12:00", "16:00", "20:00", "23:00").forEach { time ->
-                    Text(time, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextGray)
-                }
-            }
-
-            // Легенда
-            Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.Center) {
-                LegendItem(SegmentGreen, "Є СВІТЛО")
-                Spacer(Modifier.width(16.dp))
-                LegendItem(SegmentRed, "НЕМАЄ")
-                Spacer(Modifier.width(16.dp))
-                LegendItem(SegmentYellow, "МОЖЛИВО")
-            }
-        }
-    }
-}
 @Composable
 fun BottomNavBar(onRefresh: () -> Unit, isLoading: Boolean) {
     Box(modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp), contentAlignment = Alignment.BottomCenter) {
@@ -1207,12 +1007,7 @@ fun ScheduleTimeline(
                                     .weight(slotCount.toFloat())
                                     .fillMaxHeight()
                                     .background(
-                                        when (period.status) {
-                                            PowerStatus.ON -> SegmentGreen
-                                            PowerStatus.OFF -> SegmentRed
-                                            PowerStatus.MAYBE -> SegmentYellow
-                                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                                        }
+                                        period.status.segmentColor
                                     )
                                     .border(
                                         width = 0.5.dp,
@@ -1277,18 +1072,8 @@ fun ScheduleTimeline(
                     exit = shrinkVertically() + fadeOut()
                 ) {
                     selectedPeriod?.let { period ->
-                        val statusText = when (period.status) {
-                            PowerStatus.ON -> "СВІТЛО Є"
-                            PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-                            PowerStatus.MAYBE -> "МОЖЛИВО"
-                            PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
-                        }
-                        val statusColor = when (period.status) {
-                            PowerStatus.ON -> SegmentGreen
-                            PowerStatus.OFF -> SegmentRed
-                            PowerStatus.MAYBE -> SegmentYellow
-                            PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-                        }
+                        val statusText = period.status.title
+                        val statusColor = period.status.segmentColor
 
                         Surface(
                             shape = RoundedCornerShape(12.dp),
@@ -1345,13 +1130,12 @@ fun ScheduleTimeline(
                 @OptIn(ExperimentalLayoutApi::class)
                 FlowRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    LegendItem(SegmentGreen, "Є СВІТЛО")
-                    LegendItem(SegmentRed, "НЕМАЄ")
-                    LegendItem(SegmentYellow, "МОЖЛИВО")
-                    LegendItem(SegmentPossibleOutage, "МОЖЛ. ВІДКЛ.")
+                    listOf(
+                        PowerStatus.OFF, PowerStatus.SURE_OFF, PowerStatus.MAYBE, PowerStatus.POSSIBLE_OUTAGE, PowerStatus.ON
+                    ).forEach { LegendItem(it.segmentColor, it.title) }
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1597,6 +1381,7 @@ fun ScheduleTableCell(
     val cellBg = when (slot.status) {
         PowerStatus.ON -> SegmentGreen.copy(alpha = if (isDark) 0.45f else 0.4f)
         PowerStatus.OFF -> SegmentRed.copy(alpha = if (isDark) 0.45f else 0.4f)
+        PowerStatus.SURE_OFF -> SegmentSureOff.copy(alpha = if (isDark) 0.7f else 0.55f)
         PowerStatus.MAYBE -> SegmentYellow.copy(alpha = if (isDark) 0.5f else 0.45f)
         PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage.copy(alpha = if (isDark) 0.5f else 0.55f)
     }
@@ -1648,18 +1433,8 @@ fun DetailedPeriodsView(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         periods.forEach { period ->
             val isCurrentPeriod = isToday && (currentSlotIndex >= period.startSlot && currentSlotIndex < period.endSlot)
-            val periodColor = when (period.status) {
-                PowerStatus.ON -> SegmentGreen
-                PowerStatus.OFF -> SegmentRed
-                PowerStatus.MAYBE -> SegmentYellow
-                PowerStatus.POSSIBLE_OUTAGE -> SegmentPossibleOutage
-            }
-            val statusTitle = when (period.status) {
-                PowerStatus.ON -> "Світло є"
-                PowerStatus.OFF -> "Відключено"
-                PowerStatus.MAYBE -> "Можливо"
-                PowerStatus.POSSIBLE_OUTAGE -> "Відключення можливе"
-            }
+            val periodColor = period.status.segmentColor
+            val statusTitle = period.status.title
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
@@ -2344,13 +2119,13 @@ fun SettingsSheet(viewModel: MainViewModel, isDark: Boolean, onDismiss: () -> Un
                 Spacer(Modifier.width(4.dp))
                 Column {
                     Text(
-                        "Сповіщати також про 'Можливо'",
+                        "Сповіщати і про жовті стани",
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         color = if (isDark) Color.White else Color.Black
                     )
                     Text(
-                        "Якщо увімкнено, таймер буде рахувати і до жовтої зони",
+                        "Після відключення: «Заживлення/знеструмлення» або «Відключення можливе»",
                         fontSize = 10.sp,
                         color = Color.Gray
                     )

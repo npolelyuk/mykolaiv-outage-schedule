@@ -14,7 +14,9 @@ val KYIV_ZONE: ZoneId = try {
 fun kyivNow(): LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 
 enum class PowerStatus {
-    ON, OFF, MAYBE, POSSIBLE_OUTAGE
+    ON, OFF, SURE_OFF, MAYBE, POSSIBLE_OUTAGE;
+
+    val isOutage: Boolean get() = this == OFF || this == SURE_OFF
 }
 
 enum class SelectedDay {
@@ -75,7 +77,9 @@ data class EmergencyQueueItem(
 
 data class EmergencyOutageState(
     val gav: List<EmergencyQueueItem> = emptyList(),
-    val sgav: List<EmergencyQueueItem> = emptyList()
+    val sgav: List<EmergencyQueueItem> = emptyList(),
+    /** Очереди графика (например, "1.1"), которые отключены прямо сейчас: «Поточне відключення» на сайте. */
+    val currentOutageQueues: Set<String> = emptySet()
 ) {
     val activeGav: List<EmergencyQueueItem> get() = gav.filter { it.isActive }
     val activeSgav: List<EmergencyQueueItem> get() = sgav.filter { it.isActive }

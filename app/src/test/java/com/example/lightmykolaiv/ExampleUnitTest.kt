@@ -108,7 +108,7 @@ class ExampleUnitTest {
             // Slot 2: PROBABLY_OFF followed by POSSIBLE_OUTAGE -> must remain MAYBE
             ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "PROBABLY_OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 2, type = "POSSIBLE_OUTAGE"),
-            // Slot 3: OFF then SURE_OFF then POSSIBLE_OUTAGE -> must remain OFF
+            // Slot 3: OFF then SURE_OFF then POSSIBLE_OUTAGE -> must remain SURE_OFF
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "SURE_OFF"),
             ScheduleSeries(outage_queue_id = 14, time_series_id = 3, type = "POSSIBLE_OUTAGE"),
@@ -125,7 +125,7 @@ class ExampleUnitTest {
 
         assertEquals(PowerStatus.OFF, queue11.hours[0].status)
         assertEquals(PowerStatus.MAYBE, queue11.hours[1].status)
-        assertEquals(PowerStatus.OFF, queue11.hours[2].status)
+        assertEquals(PowerStatus.SURE_OFF, queue11.hours[2].status)
         assertEquals(PowerStatus.POSSIBLE_OUTAGE, queue11.hours[3].status)
         assertEquals(PowerStatus.ON, queue11.hours[4].status)
         assertEquals(PowerStatus.ON, queue11.hours[5].status)

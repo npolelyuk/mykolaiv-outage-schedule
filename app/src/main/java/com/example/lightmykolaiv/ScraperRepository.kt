@@ -51,7 +51,8 @@ class ScraperRepository(private val context: Context) {
         }
 
         private fun mapTypeToStatus(type: String?): PowerStatus = when (type?.uppercase()?.trim()) {
-            "OFF", "SURE_OFF", "FORCE_OFF" -> PowerStatus.OFF
+            "SURE_OFF" -> PowerStatus.SURE_OFF
+            "OFF", "FORCE_OFF" -> PowerStatus.OFF
             "PROBABLY_OFF", "POSSIBLE_OFF" -> PowerStatus.MAYBE
             "POSSIBLE_OUTAGE" -> PowerStatus.POSSIBLE_OUTAGE
             "ON", "ENABLE", "NOT_PLAN", "OK" -> PowerStatus.ON
@@ -140,6 +141,10 @@ class ScraperRepository(private val context: Context) {
                     runCatching { api.getOutageQueuesByType(2) }.getOrNull()
                 }
 
+                val queuesDeferred = async {
+                    runCatching { api.getOutageQueuesByType(3) }.getOrNull()
+                }
+
                 val gavRaw = gavDeferred.await()
                 val sgavRaw = sgavDeferred.await()
 
@@ -150,7 +155,12 @@ class ScraperRepository(private val context: Context) {
                 val prev = lastLoadedEmergencyOutages
                 val state = EmergencyOutageState(
                     gav = gavRaw?.let { mapOutageQueues(it, isSpecial = false) } ?: prev?.gav.orEmpty(),
-                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty()
+                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty(),
+                    // Без прошлого значения: устаревшее «сейчас» хуже, чем никакого
+                    currentOutageQueues = queuesDeferred.await().orEmpty()
+                        .filter { it.deleted == 0 && it.enabled == 1 }
+                        .map { it.name.trim() }
+                        .toSet()
                 )
                 lastLoadedEmergencyOutages = state
                 state

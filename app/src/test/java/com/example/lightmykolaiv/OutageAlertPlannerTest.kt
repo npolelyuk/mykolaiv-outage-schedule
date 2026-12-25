@@ -77,6 +77,19 @@ class OutageAlertPlannerTest {
     }
 
     @Test
+    fun additionalOutageRightAfterPlannedOneIsNotAnnouncedAgain() {
+        val schedule = FullSchedule(listOf(day(today) {
+            when (it) {
+                in 36..37 -> PowerStatus.OFF
+                in 38..39 -> PowerStatus.SURE_OFF
+                else -> PowerStatus.ON
+            }
+        }))
+
+        assertEquals(listOf(today.atTime(18, 0), today.atTime(20, 0)), alerts(schedule, 12, 0).map { it.target })
+    }
+
+    @Test
     fun oldScheduleGivesNoAlerts() {
         val schedule = FullSchedule(listOf(day(today.minusDays(1)) { if (it in 36..39) PowerStatus.OFF else PowerStatus.ON }))
 

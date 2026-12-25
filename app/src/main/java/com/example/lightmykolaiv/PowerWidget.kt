@@ -12,6 +12,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -114,8 +115,9 @@ class PowerWidget : GlanceAppWidget() {
 
         val badgeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
         val timeFont = if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp
-        val statusFont = if (currentStatus == null || currentStatus == PowerStatus.POSSIBLE_OUTAGE) {
-            if (isVerySmall) 16.sp else if (isCompact) 19.sp else 24.sp
+        val statusFont = if (currentStatus != PowerStatus.ON) {
+            // Названия как на сайте длинные и занимают две строки
+            if (isVerySmall) 12.5.sp else if (isCompact) 15.sp else 19.sp
         } else {
             if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
         }
@@ -143,34 +145,16 @@ class PowerWidget : GlanceAppWidget() {
         val cardBgColor = when (currentStatus) {
             PowerStatus.ON -> Color(0xFF00B862)    // Насыщенный гармоничный зеленый
             PowerStatus.OFF -> Color(0xFFF0283C)   // Красный 1 в 1 с картинки
+            PowerStatus.SURE_OFF -> Color(0xFFB3162C) // Темно-красный: додаткове відключення
             PowerStatus.MAYBE -> Color(0xFFE88A1A) // Стильный янтарный
             PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе)
             null -> Color(0xFF5B6472) // Нейтральный серый: графика нет
         }
 
-        val statusText = when (currentStatus) {
-            PowerStatus.ON -> "СВІТЛО Є"
-            PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
-            PowerStatus.MAYBE -> "МОЖЛИВО"
-            PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛ. ВІДКЛ."
-            null -> "НЕМАЄ ГРАФІКА"
-        }
+        val statusText = currentStatus?.twoLineTitle ?: "Немає графіка\nна сьогодні"
 
-        val segmentDotColor = when (currentPeriod?.status) {
-            PowerStatus.ON -> Color(0xFF00D26A)
-            PowerStatus.OFF -> Color(0xFFF0283C)
-            PowerStatus.MAYBE -> Color(0xFFFFC107)
-            PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFFFF176)
-            null -> Color.White
-        }
-
-        val segmentStatusTitle = when (currentPeriod?.status) {
-            PowerStatus.ON -> "Світло є"
-            PowerStatus.OFF -> "Відключено"
-            PowerStatus.MAYBE -> "Можливо"
-            PowerStatus.POSSIBLE_OUTAGE -> "Відкл. можливе"
-            null -> ""
-        }
+        val segmentDotColor = currentPeriod?.status?.segmentColor ?: Color.White
+        val segmentStatusTitle = currentPeriod?.status?.title.orEmpty()
 
         val segmentTimeRange = currentPeriod?.timeRange ?: "--:-- - --:--"
         val segmentDurationText = currentPeriod?.durationText ?: "--"
@@ -239,7 +223,7 @@ class PowerWidget : GlanceAppWidget() {
 
                 Spacer(modifier = GlanceModifier.defaultWeight())
 
-                // 2. Статус (ВІДКЛЮЧЕНО / СВІТЛО Є)
+                // 2. Статус
                 Text(
                     text = statusText,
                     style = TextStyle(
@@ -248,7 +232,7 @@ class PowerWidget : GlanceAppWidget() {
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     ),
-                    maxLines = 1
+                    maxLines = 2
                 )
 
                 Spacer(modifier = GlanceModifier.height(spaceStatusTimer))
@@ -457,12 +441,7 @@ class PowerWidget : GlanceAppWidget() {
             periods.forEach { period ->
                 val x1 = width * (period.startSlot / 48f)
                 val x2 = width * (period.endSlot / 48f)
-                segmentPaint.color = when (period.status) {
-                    PowerStatus.ON -> android.graphics.Color.parseColor("#00D26A")
-                    PowerStatus.OFF -> android.graphics.Color.parseColor("#EE243A")
-                    PowerStatus.MAYBE -> android.graphics.Color.parseColor("#FFC107")
-                    PowerStatus.POSSIBLE_OUTAGE -> android.graphics.Color.parseColor("#FFF176")
-                }
+                segmentPaint.color = period.status.segmentColor.toArgb()
                 canvas.drawRect(x1, barTop, x2, barBottom, segmentPaint)
             }
             canvas.restore()

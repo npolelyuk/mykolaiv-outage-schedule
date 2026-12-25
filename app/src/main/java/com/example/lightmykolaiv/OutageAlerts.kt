@@ -24,7 +24,7 @@ data class OutageAlert(
     val trigger: LocalDateTime,
     val status: PowerStatus
 ) {
-    val isOutage: Boolean get() = status == PowerStatus.OFF
+    val isOutage: Boolean get() = status.isOutage
     val key: String get() = "$queueKey|$status|$target"
 }
 
@@ -59,11 +59,11 @@ object OutageAlertPlanner {
             for (slot in hours) {
                 val status = slot.status
                 val isAlert = when (status) {
-                    PowerStatus.OFF -> previous != null && previous != PowerStatus.OFF
+                    PowerStatus.OFF, PowerStatus.SURE_OFF -> previous != null && !previous.isOutage
                     PowerStatus.ON -> awaitingRestore
                     PowerStatus.MAYBE, PowerStatus.POSSIBLE_OUTAGE -> awaitingRestore && settings.notifyOnYellow
                 }
-                if (status == PowerStatus.OFF) {
+                if (status.isOutage) {
                     awaitingRestore = true
                 } else if (isAlert || status == PowerStatus.ON) {
                     awaitingRestore = false
@@ -72,7 +72,7 @@ object OutageAlertPlanner {
 
                 val target = day.date.atStartOfDay().plusMinutes(slot.hour * 30L)
                 if (isAlert && !target.isBefore(earliestTarget)) {
-                    val lead = if (status == PowerStatus.OFF) settings.minutesBeforeOff else settings.minutesBeforeOn
+                    val lead = if (status.isOutage) settings.minutesBeforeOff else settings.minutesBeforeOn
                     alerts += OutageAlert(queueKey, target, target.minusMinutes(lead.toLong()), status)
                 }
             }
@@ -126,20 +126,15 @@ object OutageAlertScheduler {
         if (alert.isOutage) {
             NotificationWorker.showNotification(
                 context,
-                title = "Увага! Відключення",
+                title = alert.status.title,
                 message = if (minutes > 0) "Через $minutes хв світло вимкнуть (Черга ${alert.queueKey})" else "Світло вимикають зараз!",
                 notificationId = 1001
             )
         } else {
-            val statusText = when (alert.status) {
-                PowerStatus.MAYBE -> "жовту зону (Можливо)"
-                PowerStatus.POSSIBLE_OUTAGE -> "зону можливого відключення"
-                else -> "зелену зону"
-            }
             NotificationWorker.showNotification(
                 context,
                 title = "Скоро буде світло!",
-                message = if (minutes > 0) "Через $minutes хв перехід у $statusText" else "Вмикають світло! ($statusText)",
+                message = if (minutes > 0) "Через $minutes хв: ${alert.status.title}" else "Зараз: ${alert.status.title}",
                 notificationId = 1002
             )
         }

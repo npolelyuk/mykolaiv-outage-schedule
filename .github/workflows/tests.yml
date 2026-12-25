@@ -2,6 +2,7 @@ name: Unit tests
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches:
       - main
@@ -11,6 +12,8 @@ permissions:
 
 jobs:
   test:
+    # Пока pull request в черновике, тесты не запускаем
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
 
     steps:
