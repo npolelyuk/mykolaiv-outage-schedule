@@ -50,7 +50,7 @@
         android:layout_height="wrap_content"
         android:gravity="center"
         android:maxLines="2"
-        android:text="Поточне\nвідключення"
+        android:text="ВІДКЛЮЧЕНО"
         android:textColor="#FFFFFF"
         android:textSize="13sp"
         android:textStyle="bold" />

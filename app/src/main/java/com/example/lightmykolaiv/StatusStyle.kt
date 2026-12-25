@@ -27,7 +27,7 @@ enum class PowerTransition(val title: String) {
 }
 
 /**
- * Название для карточки и виджета: они показывают то, что сейчас, а не прогноз.
+ * Название для карточки: она показывает то, что сейчас, а не прогноз.
  * Длинные названия разбиты на две строки.
  */
 val StatusPeriod.currentTitle: String
@@ -37,6 +37,14 @@ val StatusPeriod.currentTitle: String
         PowerStatus.MAYBE -> transition?.title ?: "Заживлення/\nзнеструмлення"
         PowerStatus.POSSIBLE_OUTAGE -> "Відключення\nможливе"
         PowerStatus.ON -> status.title
+    }
+
+/** Название для виджета, заглавными. Места там мало, поэтому самые частые длинные названия сокращены до одного слова. */
+val StatusPeriod.widgetTitle: String
+    get() = when (status) {
+        PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
+        PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВО"
+        else -> currentTitle.uppercase()
     }
 
 /** Название в одну строку для подписей «Далі» и «За графіком» на карточке. */

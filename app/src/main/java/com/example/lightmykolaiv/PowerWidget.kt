@@ -68,7 +68,7 @@ class PowerWidget : GlanceAppWidget() {
             val currentStatus = hours.find { it.hour == currentSlotIndex }?.status
 
             // Жёлтую зону называем по соседним состояниям, в том числе завтрашним
-            val currentTitle = schedule?.let { buildStatusOverview(it, queueKey, nowDateTime).current?.currentTitle }
+            val currentTitle = schedule?.let { buildStatusOverview(it, queueKey, nowDateTime).current?.widgetTitle }
 
             // Расчет времени до смены зоны
             val timeLeft = calculateTimeLeft(schedule, queueKey, nowDateTime)
@@ -89,7 +89,7 @@ class PowerWidget : GlanceAppWidget() {
                 appWidgetId = appWidgetId,
                 queueKey = queueKey,
                 currentStatus = currentStatus,
-                statusText = currentTitle ?: "Немає графіка\nна сьогодні",
+                statusText = currentTitle ?: "НЕМАЄ ГРАФІКА\nНА СЬОГОДНІ",
                 currentTimeText = currentTimeText,
                 timeLeft = timeLeft,
                 timelineBitmap = timelineBitmap,
@@ -120,11 +120,14 @@ class PowerWidget : GlanceAppWidget() {
 
         val badgeFont = (if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp).withoutFontScale(context)
         val timeFont = (if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp).withoutFontScale(context)
+        val longestLine = statusText.lines().maxOf { it.length }
         val statusFont = when {
             // Длинные названия занимают две строки
-            '\n' in statusText -> if (isVerySmall) (if (size.width < 185.dp) 15.5.sp else 18.sp) else if (isCompact) 19.sp else 24.sp
-            currentStatus == PowerStatus.ON -> if (isVerySmall) (if (size.width < 185.dp) 19.sp else 23.sp) else if (isCompact) 23.sp else 29.sp
-            else -> if (isVerySmall) (if (size.width < 185.dp) 17.sp else 21.sp) else if (isCompact) 22.sp else 28.sp
+            '\n' in statusText -> if (isVerySmall) (if (size.width < 185.dp) 15.sp else 18.sp) else if (isCompact) 19.sp else 24.sp
+            longestLine <= 9 -> if (isVerySmall) (if (size.width < 185.dp) 19.sp else 23.sp) else if (isCompact) 23.sp else 29.sp
+            longestLine <= 11 -> if (isVerySmall) (if (size.width < 185.dp) 17.sp else 21.sp) else if (isCompact) 22.sp else 28.sp
+            // «ЗНЕСТРУМЛЕННЯ» должно остаться в одной строке
+            else -> if (isVerySmall) (if (size.width < 185.dp) 14.sp else 18.sp) else if (isCompact) 18.sp else 24.sp
         }.withoutFontScale(context)
         val timerFont = (if (isVerySmall) 17.sp else if (isCompact) 20.sp else 26.sp).withoutFontScale(context)
         val timerSubFont = (if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 11.sp).withoutFontScale(context)
