@@ -12,15 +12,20 @@ val PowerStatus.title: String
         PowerStatus.ON -> "Є світло"
     }
 
-/** То же название, разбитое на две строки там, где в одну оно не помещается. */
-val PowerStatus.twoLineTitle: String
+/**
+ * Название для карточки и виджета: они показывают то, что сейчас, а не прогноз.
+ * Длинные названия разбиты на две строки.
+ */
+val PowerStatus.currentTitle: String
     get() = when (this) {
-        PowerStatus.OFF -> "Прогнозоване\nвідключення"
+        PowerStatus.OFF -> CURRENT_OUTAGE_TITLE
         PowerStatus.SURE_OFF -> "Додаткове\nвідключення"
         PowerStatus.MAYBE -> "Заживлення/\nзнеструмлення"
         PowerStatus.POSSIBLE_OUTAGE -> "Відключення\nможливе"
         PowerStatus.ON -> title
     }
+
+const val CURRENT_OUTAGE_TITLE = "Поточне\nвідключення"
 
 /** Цвет на шкале, в легенде и в списках. */
 val PowerStatus.segmentColor: Color
@@ -32,7 +37,7 @@ val PowerStatus.segmentColor: Color
         PowerStatus.ON -> SegmentGreen
     }
 
-/** Фон главной карточки: темнее шкалы, чтобы белый текст хорошо читался. */
+/** Фон главной карточки и виджета: темнее шкалы, чтобы белый текст хорошо читался. */
 val PowerStatus?.cardColor: Color
     get() = when (this) {
         PowerStatus.OFF -> Color(0xFFD32036)

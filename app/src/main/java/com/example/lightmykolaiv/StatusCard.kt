@@ -144,9 +144,9 @@ fun StatusCard(
         // Высота на две строки, чтобы таймер не прыгал при смене состояния
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp), contentAlignment = Alignment.CenterStart) {
             val title = when {
-                isOutageNow -> "Поточне\nвідключення"
+                isOutageNow -> CURRENT_OUTAGE_TITLE
                 current == null -> "Немає графіка\nна сьогодні"
-                else -> current.status.twoLineTitle
+                else -> current.status.currentTitle
             }
             val isShort = '\n' !in title
             Text(
@@ -157,7 +157,7 @@ fun StatusCard(
                 color = Color.White
             )
         }
-        if (isOutageNow && current != null) {
+        if (isOutageNow && current != null && current.status != PowerStatus.OFF) {
             Text("За графіком: ${current.status.title}", fontSize = 13.sp, color = secondary)
         }
 
@@ -174,7 +174,7 @@ fun StatusCard(
                 color = Color.White
             )
             Text(
-                overview.next?.let { "Далі: ${it.status.title}" } ?: "До кінця опублікованого графіка",
+                overview.next?.let { "Далі: ${if (it.status == PowerStatus.OFF) "Відключення" else it.status.title}" } ?: "До кінця опублікованого графіка",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White

@@ -141,68 +141,77 @@ class PowerWidget : GlanceAppWidget() {
         val buttonIconSize = if (isVerySmall) 13.dp else if (isCompact) 15.dp else 17.dp
         val buttonFont = if (isVerySmall) 11.5.sp else if (isCompact) 13.sp else 14.5.sp
 
-        // Цвета виджета: точный красный с картинки, стильные зеленый и желтый
-        val cardBgColor = when (currentStatus) {
-            PowerStatus.ON -> Color(0xFF00B862)    // Насыщенный гармоничный зеленый
-            PowerStatus.OFF -> Color(0xFFF0283C)   // Красный 1 в 1 с картинки
-            PowerStatus.SURE_OFF -> Color(0xFFB3162C) // Темно-красный: додаткове відключення
-            PowerStatus.MAYBE -> Color(0xFFE88A1A) // Стильный янтарный
-            PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFC59B00) // Золотисто-жовтий (Відключення можливе)
-            null -> Color(0xFF5B6472) // Нейтральный серый: графика нет
-        }
-
-        val statusText = currentStatus?.twoLineTitle ?: "Немає графіка\nна сьогодні"
+        val cardBgColor = currentStatus.cardColor
+        val statusText = currentStatus?.currentTitle ?: "Немає графіка\nна сьогодні"
 
         val segmentDotColor = currentPeriod?.status?.segmentColor ?: Color.White
-        val segmentStatusTitle = currentPeriod?.status?.title.orEmpty()
 
         val segmentTimeRange = currentPeriod?.timeRange ?: "--:-- - --:--"
         val segmentDurationText = currentPeriod?.durationText ?: "--"
 
-        Column(
+        Box(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .cornerRadius(28.dp)
                 .background(cardBgColor)
-                .padding(horizontal = paddingH, vertical = paddingV),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalAlignment = Alignment.Top
         ) {
-            // Верхняя кликабельная часть (открывает приложение)
             Column(
                 modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .defaultWeight()
-                    .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+                    .fillMaxSize()
+                    // Затемнение книзу, как на главной карточке приложения
+                    .background(ImageProvider(R.drawable.widget_shade))
+                    .padding(horizontal = paddingH, vertical = paddingV),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalAlignment = Alignment.Top
             ) {
-                // 1. Верхний ряд: ЧЕРГА X.X (нажатие открывает выбор очереди) и текущее время
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
+                // Верхняя кликабельная часть (открывает приложение)
+                Column(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .defaultWeight()
+                        .clickable(actionStartActivity(Intent(context, MainActivity::class.java))),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalAlignment = Alignment.Top
                 ) {
-                    val configIntent = Intent(context, WidgetConfigActivity::class.java).apply {
-                        putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
-                        putExtra("appWidgetId", appWidgetId)
-                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        data = android.net.Uri.parse("lightmykolaiv://widget/config/$appWidgetId")
-                    }
-
-                    Box(
-                        modifier = GlanceModifier
-                            .cornerRadius(100.dp)
-                            .background(Color.White.copy(alpha = 0.22f))
-                            .padding(horizontal = if (isVerySmall) 8.dp else 10.dp, vertical = if (isVerySmall) 2.dp else 3.dp)
-                            .clickable(actionStartActivity(configIntent)),
-                        contentAlignment = Alignment.Center
+                    // 1. Верхний ряд: ЧЕРГА X.X (нажатие открывает выбор очереди) и текущее время
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        val configIntent = Intent(context, WidgetConfigActivity::class.java).apply {
+                            putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
+                            putExtra("appWidgetId", appWidgetId)
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            data = android.net.Uri.parse("lightmykolaiv://widget/config/$appWidgetId")
+                        }
+
+                        Box(
+                            modifier = GlanceModifier
+                                .cornerRadius(100.dp)
+                                .background(Color.White.copy(alpha = 0.22f))
+                                .padding(horizontal = if (isVerySmall) 8.dp else 10.dp, vertical = if (isVerySmall) 2.dp else 3.dp)
+                                .clickable(actionStartActivity(configIntent)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "ЧЕРГА $queueKey",
+                                style = TextStyle(
+                                    color = ColorProvider(Color.White),
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = badgeFont
+                                ),
+                                maxLines = 1
+                            )
+                        }
+
+                        Spacer(modifier = GlanceModifier.defaultWeight())
+
                         Text(
-                            text = "ЧЕРГА $queueKey",
+                            text = currentTimeText,
                             style = TextStyle(
                                 color = ColorProvider(Color.White),
                                 fontWeight = FontWeight.Bold,
-                                fontSize = badgeFont
+                                fontSize = timeFont
                             ),
                             maxLines = 1
                         )
@@ -210,201 +219,194 @@ class PowerWidget : GlanceAppWidget() {
 
                     Spacer(modifier = GlanceModifier.defaultWeight())
 
+                    // 2. Статус
                     Text(
-                        text = currentTimeText,
+                        text = statusText,
                         style = TextStyle(
                             color = ColorProvider(Color.White),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = timeFont
-                        ),
-                        maxLines = 1
-                    )
-                }
-
-                Spacer(modifier = GlanceModifier.defaultWeight())
-
-                // 2. Статус
-                Text(
-                    text = statusText,
-                    style = TextStyle(
-                        color = ColorProvider(Color.White),
-                        fontSize = statusFont,
-                        fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Center
-                    ),
-                    maxLines = 2
-                )
-
-                Spacer(modifier = GlanceModifier.height(spaceStatusTimer))
-
-                // 3. Таймер обратного отсчета
-                if (timeLeft.isNotEmpty()) {
-                    Text(
-                        text = timeLeft,
-                        style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontSize = timerFont,
+                            fontSize = statusFont,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         ),
-                        maxLines = 1
+                        maxLines = 2
                     )
-                    Text(
-                        text = "ДО ЗМІНИ СТАНУ",
-                        style = TextStyle(
-                            color = ColorProvider(Color.White.copy(alpha = 0.85f)),
-                            fontSize = timerSubFont,
-                            fontWeight = FontWeight.Bold,
-                            textAlign = TextAlign.Center
-                        ),
-                        maxLines = 1
+
+                    Spacer(modifier = GlanceModifier.height(spaceStatusTimer))
+
+                    // 3. Таймер обратного отсчета
+                    if (timeLeft.isNotEmpty()) {
+                        Text(
+                            text = timeLeft,
+                            style = TextStyle(
+                                color = ColorProvider(Color.White),
+                                fontSize = timerFont,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            ),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = "ДО ЗМІНИ СТАНУ",
+                            style = TextStyle(
+                                color = ColorProvider(Color.White.copy(alpha = 0.85f)),
+                                fontSize = timerSubFont,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            ),
+                            maxLines = 1
+                        )
+                    }
+
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+
+                    // 4. Горизонтальная шкала графика с белым индикатором
+                    Image(
+                        provider = ImageProvider(timelineBitmap),
+                        contentDescription = "Графік",
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(timelineHeight),
+                        contentScale = ContentScale.FillBounds
                     )
-                }
 
-                Spacer(modifier = GlanceModifier.defaultWeight())
+                    Spacer(modifier = GlanceModifier.defaultWeight())
 
-                // 4. Горизонтальная шкала графика с белым индикатором
-                Image(
-                    provider = ImageProvider(timelineBitmap),
-                    contentDescription = "Графік",
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .height(timelineHeight),
-                    contentScale = ContentScale.FillBounds
-                )
-
-                Spacer(modifier = GlanceModifier.defaultWeight())
-
-                // 5. Карточка информации о текущем сегменте
-                Box(
-                    modifier = GlanceModifier
-                        .fillMaxWidth()
-                        .cornerRadius(if (showSubtext) 16.dp else 13.dp)
-                        .background(Color.White.copy(alpha = 0.2f))
-                        .padding(horizontal = cardPadH, vertical = cardPadV)
-                ) {
-                    Row(
-                        modifier = GlanceModifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
+                    // 5. Карточка информации о текущем сегменте
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .cornerRadius(if (showSubtext) 16.dp else 13.dp)
+                            .background(Color.White.copy(alpha = 0.2f))
+                            .padding(horizontal = cardPadH, vertical = cardPadV)
                     ) {
-                        // Левая часть: точка и блок (время + статус) вертикально отцентрированы
                         Row(
-                            modifier = GlanceModifier.defaultWeight(),
+                            modifier = GlanceModifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(if (isVerySmall) 7.dp else 8.dp)
-                                    .cornerRadius(10.dp)
-                                    .background(segmentDotColor)
-                            ) {}
-                            Spacer(modifier = GlanceModifier.width(6.dp))
-                            Column(
+                            // Левая часть: точка и блок (время + статус) вертикально отцентрированы
+                            Row(
+                                modifier = GlanceModifier.defaultWeight(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = segmentTimeRange,
-                                    style = TextStyle(
-                                        color = ColorProvider(Color.White),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = cardTimeFont
-                                    ),
-                                    maxLines = 1
-                                )
-                                if (showSubtext) {
-                                    Spacer(modifier = GlanceModifier.height(1.dp))
+                                Box(
+                                    modifier = GlanceModifier
+                                        .size(if (isVerySmall) 7.dp else 8.dp)
+                                        .cornerRadius(10.dp)
+                                        .background(segmentDotColor)
+                                ) {}
+                                Spacer(modifier = GlanceModifier.width(6.dp))
+                                Column(
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = segmentStatusTitle,
+                                        text = segmentTimeRange,
                                         style = TextStyle(
-                                            color = ColorProvider(Color.White.copy(alpha = 0.9f)),
-                                            fontWeight = FontWeight.Normal,
-                                            fontSize = cardStatusFont
+                                            color = ColorProvider(Color.White),
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = cardTimeFont
                                         ),
                                         maxLines = 1
                                     )
+                                    if (showSubtext) {
+                                        Spacer(modifier = GlanceModifier.height(1.dp))
+                                        Text(
+                                            text = "період",
+                                            style = TextStyle(
+                                                color = ColorProvider(Color.White.copy(alpha = 0.9f)),
+                                                fontWeight = FontWeight.Normal,
+                                                fontSize = cardStatusFont
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            // На маленьком виджете длительность не помещается и обрезает время периода
+                            if (!isVerySmall) {
+                                // Разделитель
+                                Box(
+                                    modifier = GlanceModifier
+                                        .width(1.dp)
+                                        .height(if (showSubtext) (if (isVerySmall) 20.dp else 24.dp) else (if (isVerySmall) 14.dp else 16.dp))
+                                        .background(Color.White.copy(alpha = 0.3f))
+                                ) {}
+
+                                Spacer(modifier = GlanceModifier.width(6.dp))
+
+                                // Правая часть: часы и длительность (плюс "тривалість" если showSubtext)
+                                Column(
+                                    horizontalAlignment = Alignment.Start
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (!isCompact) {
+                                            Image(
+                                                provider = ImageProvider(R.drawable.ic_clock_white),
+                                                contentDescription = null,
+                                                modifier = GlanceModifier.size(cardClockSize)
+                                            )
+                                            Spacer(modifier = GlanceModifier.width(4.dp))
+                                        }
+                                        Text(
+                                            text = segmentDurationText,
+                                            style = TextStyle(
+                                                color = ColorProvider(Color.White),
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = cardDurationFont
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (showSubtext) {
+                                        Spacer(modifier = GlanceModifier.height(1.dp))
+                                        Text(
+                                            text = "тривалість",
+                                            style = TextStyle(
+                                                color = ColorProvider(Color.White.copy(alpha = 0.75f)),
+                                                fontSize = cardDurationSubFont
+                                            ),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
-
-                        // Разделитель
-                        Box(
-                            modifier = GlanceModifier
-                                .width(1.dp)
-                                .height(if (showSubtext) (if (isVerySmall) 20.dp else 24.dp) else (if (isVerySmall) 14.dp else 16.dp))
-                                .background(Color.White.copy(alpha = 0.3f))
-                        ) {}
-
-                        Spacer(modifier = GlanceModifier.width(6.dp))
-
-                        // Правая часть: часы и длительность (плюс "тривалість" если showSubtext)
-                        Column(
-                            horizontalAlignment = Alignment.Start
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Image(
-                                    provider = ImageProvider(R.drawable.ic_clock_white),
-                                    contentDescription = null,
-                                    modifier = GlanceModifier.size(cardClockSize)
-                                )
-                                Spacer(modifier = GlanceModifier.width(4.dp))
-                                Text(
-                                    text = segmentDurationText,
-                                    style = TextStyle(
-                                        color = ColorProvider(Color.White),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = cardDurationFont
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                            if (showSubtext) {
-                                Spacer(modifier = GlanceModifier.height(1.dp))
-                                Text(
-                                    text = "тривалість",
-                                    style = TextStyle(
-                                        color = ColorProvider(Color.White.copy(alpha = 0.75f)),
-                                        fontSize = cardDurationSubFont
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
                     }
+
+                    Spacer(modifier = GlanceModifier.defaultWeight())
                 }
 
-                Spacer(modifier = GlanceModifier.defaultWeight())
-            }
+                Spacer(modifier = GlanceModifier.height(spaceCardButton))
 
-            Spacer(modifier = GlanceModifier.height(spaceCardButton))
-
-            // 6. Кнопка "Оновити" (гарантированно прижата к низу карточки)
-            Box(
-                modifier = GlanceModifier
-                    .fillMaxWidth()
-                    .height(buttonHeight)
-                    .cornerRadius(100.dp)
-                    .background(Color.White.copy(alpha = 0.22f))
-                    .clickable(actionRunCallback<RefreshWidgetAction>()),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalAlignment = Alignment.CenterHorizontally
+                // 6. Кнопка "Оновити" (гарантированно прижата к низу карточки)
+                Box(
+                    modifier = GlanceModifier
+                        .fillMaxWidth()
+                        .height(buttonHeight)
+                        .cornerRadius(100.dp)
+                        .background(Color.White.copy(alpha = 0.22f))
+                        .clickable(actionRunCallback<RefreshWidgetAction>()),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Image(
-                        provider = ImageProvider(R.drawable.ic_refresh_white),
-                        contentDescription = "Оновити",
-                        modifier = GlanceModifier.size(buttonIconSize)
-                    )
-                    Spacer(modifier = GlanceModifier.width(6.dp))
-                    Text(
-                        text = "Оновити",
-                        style = TextStyle(
-                            color = ColorProvider(Color.White),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = buttonFont
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Image(
+                            provider = ImageProvider(R.drawable.ic_refresh_white),
+                            contentDescription = "Оновити",
+                            modifier = GlanceModifier.size(buttonIconSize)
                         )
-                    )
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                        Text(
+                            text = "Оновити",
+                            style = TextStyle(
+                                color = ColorProvider(Color.White),
+                                fontWeight = FontWeight.Bold,
+                                fontSize = buttonFont
+                            )
+                        )
+                    }
                 }
             }
         }
