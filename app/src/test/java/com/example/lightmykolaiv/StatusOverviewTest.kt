@@ -41,6 +41,25 @@ class StatusOverviewTest {
     }
 
     @Test
+    fun yellowZoneIsNamedByItsNeighbours() {
+        val schedule = FullSchedule(listOf(day(today) {
+            when (it) {
+                36, 39 -> PowerStatus.MAYBE
+                37, 38 -> PowerStatus.OFF
+                10 -> PowerStatus.MAYBE
+                else -> PowerStatus.ON
+            }
+        }))
+        fun transitionAt(hour: Int, minute: Int) =
+            buildStatusOverview(schedule, "1.1", today.atTime(hour, minute)).current!!.transition
+
+        assertEquals(PowerTransition.CUTOFF, transitionAt(18, 10))
+        assertEquals(PowerTransition.RESTORE, transitionAt(19, 40))
+        assertNull(transitionAt(5, 10))
+        assertEquals(PowerTransition.CUTOFF, buildStatusOverview(schedule, "1.1", today.atTime(17, 0)).next!!.transition)
+    }
+
+    @Test
     fun missingTodayGivesNothingEvenIfTomorrowIsKnown() {
         val overview = buildStatusOverview(FullSchedule(listOf(day(tomorrow) { PowerStatus.OFF })), "1.1", today.atTime(12, 0))
 

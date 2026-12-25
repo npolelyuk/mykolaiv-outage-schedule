@@ -12,17 +12,39 @@ val PowerStatus.title: String
         PowerStatus.ON -> "Є світло"
     }
 
+/** Что означает жёлтая зона «Заживлення/знеструмлення» в конкретном месте графика. */
+enum class PowerTransition(val title: String) {
+    RESTORE("Заживлення"), CUTOFF("Знеструмлення");
+
+    companion object {
+        /** Жёлтая зона бывает прямо перед отключением или сразу после него. null, если по соседям не понять. */
+        fun between(previous: PowerStatus?, next: PowerStatus?): PowerTransition? = when {
+            next?.isOutage == true -> CUTOFF
+            previous?.isOutage == true -> RESTORE
+            else -> null
+        }
+    }
+}
+
 /**
  * Название для карточки и виджета: они показывают то, что сейчас, а не прогноз.
  * Длинные названия разбиты на две строки.
  */
-val PowerStatus.currentTitle: String
-    get() = when (this) {
+val StatusPeriod.currentTitle: String
+    get() = when (status) {
         PowerStatus.OFF -> CURRENT_OUTAGE_TITLE
         PowerStatus.SURE_OFF -> "Додаткове\nвідключення"
-        PowerStatus.MAYBE -> "Заживлення/\nзнеструмлення"
+        PowerStatus.MAYBE -> transition?.title ?: "Заживлення/\nзнеструмлення"
         PowerStatus.POSSIBLE_OUTAGE -> "Відключення\nможливе"
-        PowerStatus.ON -> title
+        PowerStatus.ON -> status.title
+    }
+
+/** Название в одну строку для подписей «Далі» и «За графіком» на карточке. */
+val StatusPeriod.shortTitle: String
+    get() = when (status) {
+        PowerStatus.OFF -> "Відключення"
+        PowerStatus.MAYBE -> transition?.title ?: status.title
+        else -> status.title
     }
 
 const val CURRENT_OUTAGE_TITLE = "Поточне\nвідключення"

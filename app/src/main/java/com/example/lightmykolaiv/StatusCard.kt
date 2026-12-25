@@ -28,7 +28,12 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
 /** Непрерывный отрезок одного состояния. Может переходить через полночь. */
-data class StatusPeriod(val start: LocalDateTime, val end: LocalDateTime, val status: PowerStatus)
+data class StatusPeriod(
+    val start: LocalDateTime,
+    val end: LocalDateTime,
+    val status: PowerStatus,
+    val transition: PowerTransition? = null // Только для жёлтой зоны
+)
 
 /** Что показать на главной карточке. [current] равен null, если графика на сегодня нет. */
 data class StatusOverview(
@@ -52,6 +57,12 @@ fun buildStatusOverview(schedule: FullSchedule, queueKey: String, now: LocalDate
             } else {
                 periods += StatusPeriod(start, start.plusMinutes(30), slot.status)
             }
+        }
+    }
+    periods.forEachIndexed { i, period ->
+        if (period.status == PowerStatus.MAYBE) {
+            val transition = PowerTransition.between(periods.getOrNull(i - 1)?.status, periods.getOrNull(i + 1)?.status)
+            periods[i] = period.copy(transition = transition)
         }
     }
     val index = periods.indexOfFirst { !now.isBefore(it.start) && now.isBefore(it.end) }
@@ -146,19 +157,19 @@ fun StatusCard(
             val title = when {
                 isOutageNow -> CURRENT_OUTAGE_TITLE
                 current == null -> "Немає графіка\nна сьогодні"
-                else -> current.status.currentTitle
+                else -> current.currentTitle
             }
             val isShort = '\n' !in title
             Text(
                 title,
-                fontSize = if (isShort) 46.sp else 31.sp,
+                fontSize = if (!isShort) 31.sp else if (title.length > 9) 38.sp else 46.sp,
                 lineHeight = if (isShort) 50.sp else 36.sp,
                 fontWeight = FontWeight.Black,
                 color = Color.White
             )
         }
         if (isOutageNow && current != null && current.status != PowerStatus.OFF) {
-            Text("За графіком: ${current.status.title}", fontSize = 13.sp, color = secondary)
+            Text("За графіком: ${current.shortTitle}", fontSize = 13.sp, color = secondary)
         }
 
         if (current != null) {
@@ -174,7 +185,7 @@ fun StatusCard(
                 color = Color.White
             )
             Text(
-                overview.next?.let { "Далі: ${if (it.status == PowerStatus.OFF) "Відключення" else it.status.title}" } ?: "До кінця опублікованого графіка",
+                overview.next?.let { "Далі: ${it.shortTitle}" } ?: "До кінця опублікованого графіка",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = Color.White

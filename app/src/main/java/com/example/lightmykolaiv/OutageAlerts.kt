@@ -131,10 +131,12 @@ object OutageAlertScheduler {
                 notificationId = 1001
             )
         } else {
+            // Жёлтая зона здесь всегда идёт сразу после отключения
+            val statusTitle = if (alert.status == PowerStatus.MAYBE) PowerTransition.RESTORE.title else alert.status.title
             NotificationWorker.showNotification(
                 context,
                 title = "Скоро буде світло!",
-                message = if (minutes > 0) "Через $minutes хв: ${alert.status.title}" else "Зараз: ${alert.status.title}",
+                message = if (minutes > 0) "Через $minutes хв: $statusTitle" else "Зараз: $statusTitle",
                 notificationId = 1002
             )
         }

@@ -67,6 +67,9 @@ class PowerWidget : GlanceAppWidget() {
             val currentSlotIndex = now.hour * 2 + if (now.minute >= 30) 1 else 0
             val currentStatus = hours.find { it.hour == currentSlotIndex }?.status
 
+            // Жёлтую зону называем по соседним состояниям, в том числе завтрашним
+            val currentTitle = schedule?.let { buildStatusOverview(it, queueKey, nowDateTime).current?.currentTitle }
+
             // Расчет времени до смены зоны
             val timeLeft = calculateTimeLeft(schedule, queueKey, nowDateTime)
 
@@ -86,6 +89,7 @@ class PowerWidget : GlanceAppWidget() {
                 appWidgetId = appWidgetId,
                 queueKey = queueKey,
                 currentStatus = currentStatus,
+                statusText = currentTitle ?: "Немає графіка\nна сьогодні",
                 currentTimeText = currentTimeText,
                 timeLeft = timeLeft,
                 timelineBitmap = timelineBitmap,
@@ -100,6 +104,7 @@ class PowerWidget : GlanceAppWidget() {
         appWidgetId: Int,
         queueKey: String,
         currentStatus: PowerStatus?, // null, если графика на сегодня нет
+        statusText: String,
         currentTimeText: String,
         timeLeft: String,
         timelineBitmap: Bitmap,
@@ -115,11 +120,11 @@ class PowerWidget : GlanceAppWidget() {
 
         val badgeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
         val timeFont = if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp
-        val statusFont = if (currentStatus != PowerStatus.ON) {
-            // Названия как на сайте длинные и занимают две строки
-            if (isVerySmall) 12.5.sp else if (isCompact) 15.sp else 19.sp
-        } else {
-            if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
+        val statusFont = when {
+            // Длинные названия занимают две строки
+            '\n' in statusText -> if (isVerySmall) 12.5.sp else if (isCompact) 15.sp else 19.sp
+            currentStatus == PowerStatus.ON -> if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
+            else -> if (isVerySmall) 16.sp else if (isCompact) 20.sp else 25.sp
         }
         val timerFont = if (isVerySmall) 17.sp else if (isCompact) 20.sp else 26.sp
         val timerSubFont = if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 11.sp
@@ -142,7 +147,6 @@ class PowerWidget : GlanceAppWidget() {
         val buttonFont = if (isVerySmall) 11.5.sp else if (isCompact) 13.sp else 14.5.sp
 
         val cardBgColor = currentStatus.cardColor
-        val statusText = currentStatus?.currentTitle ?: "Немає графіка\nна сьогодні"
 
         val segmentDotColor = currentPeriod?.status?.segmentColor ?: Color.White
 
