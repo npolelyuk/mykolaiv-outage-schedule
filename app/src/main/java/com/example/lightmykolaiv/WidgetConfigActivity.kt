@@ -11,7 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Widgets
@@ -31,6 +33,11 @@ import kotlinx.coroutines.launch
 class WidgetConfigActivity : ComponentActivity() {
 
     private var appWidgetId = AppWidgetManager.INVALID_APPWIDGET_ID
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        limitFontScale(newBase)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -80,6 +87,7 @@ class WidgetConfigActivity : ComponentActivity() {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -96,11 +104,11 @@ class WidgetConfigActivity : ComponentActivity() {
                             Spacer(modifier = Modifier.width(10.dp))
                             Text(
                                 text = "Черга для віджета",
+                                modifier = Modifier.weight(1f),
                                 fontSize = 19.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = textColor
                             )
-                            Spacer(modifier = Modifier.weight(1f))
                             IconButton(onClick = { finish() }) {
                                 Icon(
                                     imageVector = Icons.Default.Close,
@@ -142,7 +150,7 @@ class WidgetConfigActivity : ComponentActivity() {
                                                 Box(
                                                     modifier = Modifier
                                                         .fillMaxWidth()
-                                                        .height(42.dp)
+                                                        .heightIn(min = 42.dp)
                                                         .clip(RoundedCornerShape(12.dp))
                                                         .background(
                                                             if (isSelected) MaterialTheme.colorScheme.primary
@@ -176,7 +184,7 @@ class WidgetConfigActivity : ComponentActivity() {
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp),
+                                .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(100.dp)
                         ) {
                             Text(

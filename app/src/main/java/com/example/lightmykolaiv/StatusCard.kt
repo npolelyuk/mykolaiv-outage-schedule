@@ -18,9 +18,11 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import java.time.Duration
 import java.time.LocalDate
@@ -120,7 +122,6 @@ fun StatusCard(
         animationSpec = tween(durationMillis = 600),
         label = "statusCardColor"
     )
-    val secondary = Color.White.copy(alpha = 0.88f)
 
     Column(
         modifier = Modifier
@@ -130,11 +131,7 @@ fun StatusCard(
             .background(Brush.verticalGradient(listOf(color, lerp(color, Color.Black, 0.22f))))
             .padding(22.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        SpreadRow {
             Text(
                 "Черга $queue",
                 modifier = Modifier
@@ -146,7 +143,13 @@ fun StatusCard(
                 color = Color.White
             )
             if (!loadFailed && lastUpdated != null) {
-                Text("Оновлено $lastUpdated", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary)
+                Text(
+                    "Оновлено $lastUpdated",
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White
+                )
             }
         }
 
@@ -162,14 +165,19 @@ fun StatusCard(
             val isShort = '\n' !in title
             Text(
                 title,
-                fontSize = if (!isShort) 31.sp else if (title.length > 9) 38.sp else 46.sp,
-                lineHeight = if (isShort) 50.sp else 36.sp,
+                // Длинные слова и так почти на всю ширину карточки, увеличивать их некуда
+                fontSize = when {
+                    !isShort -> 31.sp.scaledUpTo(1.15f)
+                    title.length > 9 -> (if (LocalConfiguration.current.screenWidthDp < 380) 33.sp else 38.sp).scaledUpTo(1f)
+                    else -> 46.sp.scaledUpTo(1.25f)
+                },
+                lineHeight = if (isShort) 1.09.em else 1.16.em,
                 fontWeight = FontWeight.Black,
                 color = Color.White
             )
         }
         if (isOutageNow && current != null && current.status != PowerStatus.OFF) {
-            Text("За графіком: ${current.shortTitle}", fontSize = 13.sp, color = secondary)
+            Text("За графіком: ${current.shortTitle}", fontSize = 13.sp, color = Color.White)
         }
 
         if (current != null) {
@@ -177,8 +185,9 @@ fun StatusCard(
             Spacer(Modifier.height(10.dp))
             Text(
                 "%d:%02d:%02d".format(left.toHours(), left.toMinutes() % 60, left.seconds % 60),
-                fontSize = 54.sp,
-                lineHeight = 58.sp,
+                fontSize = 54.sp.scaledUpTo(1.15f),
+                lineHeight = 1.07.em,
+                maxLines = 1,
                 fontWeight = FontWeight.Black,
                 // Цифры одной ширины, чтобы таймер не дрожал каждую секунду
                 style = TextStyle(fontFeatureSettings = "tnum"),
@@ -201,8 +210,8 @@ fun StatusCard(
             }
             Spacer(Modifier.height(6.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(formatTime(current.start, today), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary)
-                Text(formatTime(current.end, today), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = secondary)
+                Text(formatTime(current.start, today), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
+                Text(formatTime(current.end, today), fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Color.White)
             }
 
             Spacer(Modifier.height(16.dp))
@@ -223,10 +232,11 @@ private fun NextOutagePanel(overview: StatusOverview, today: LocalDate) {
         Spacer(Modifier.width(12.dp))
         Column {
             val outage = overview.nextOutage
-            Text("Наступне відключення", fontSize = 12.sp, color = Color.White.copy(alpha = 0.88f))
+            Text("Наступне відключення", fontSize = 12.sp, color = Color.White)
             Text(
                 if (outage != null) {
-                    "${formatRange(outage, today)} · ${formatDuration(Duration.between(outage.start, outage.end))}"
+                    "${formatRange(outage, today).unbroken()} · " +
+                        formatDuration(Duration.between(outage.start, outage.end)).unbroken()
                 } else {
                     val untilTomorrow = overview.knownUntil?.isAfter(today.plusDays(1).atStartOfDay()) == true
                     if (untilTomorrow) "У графіку до кінця завтра немає" else "У графіку на сьогодні немає"
@@ -241,17 +251,7 @@ private fun NextOutagePanel(overview: StatusOverview, today: LocalDate) {
 
 @Composable
 private fun LoadFailedPanel(lastUpdated: String?, isLoading: Boolean, onRetry: () -> Unit) {
-    CardPanel(Color.Black.copy(alpha = 0.28f)) {
-        Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text("Не вдалося оновити", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Text(
-                if (lastUpdated != null) "Збережені дані за $lastUpdated" else "Перевірте інтернет",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.88f)
-            )
-        }
+    val retryButton = @Composable {
         TextButton(onClick = onRetry, enabled = !isLoading) {
             Text(
                 if (isLoading) "Оновлюю…" else "Повторити",
@@ -260,6 +260,22 @@ private fun LoadFailedPanel(lastUpdated: String?, isLoading: Boolean, onRetry: (
                 color = Color.White
             )
         }
+    }
+    // Крупный текст рядом с кнопкой не помещается, поэтому она уходит под него
+    val buttonBelow = isLargeText
+    CardPanel(Color.Black.copy(alpha = 0.28f)) {
+        Icon(Icons.Default.CloudOff, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Не вдалося оновити", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(
+                if (lastUpdated != null) "Збережені дані за $lastUpdated" else "Перевірте інтернет",
+                fontSize = 12.sp,
+                color = Color.White
+            )
+            if (buttonBelow) Box(Modifier.offset(x = (-12).dp)) { retryButton() }
+        }
+        if (!buttonBelow) retryButton()
     }
 }
 

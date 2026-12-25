@@ -65,7 +65,7 @@ val PowerStatus?.cardColor: Color
         PowerStatus.OFF -> Color(0xFFD32036)
         PowerStatus.SURE_OFF -> Color(0xFFA3162B)
         PowerStatus.MAYBE -> Color(0xFFB8650A)
-        PowerStatus.POSSIBLE_OUTAGE -> Color(0xFF8A6F00)
+        PowerStatus.POSSIBLE_OUTAGE -> Color(0xFFB38C00)
         PowerStatus.ON -> Color(0xFF0B8A50)
         null -> Color(0xFF5B6472)
     }

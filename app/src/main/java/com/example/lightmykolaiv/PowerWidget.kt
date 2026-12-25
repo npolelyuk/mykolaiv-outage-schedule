@@ -118,16 +118,16 @@ class PowerWidget : GlanceAppWidget() {
         val paddingH = if (isVerySmall) 12.dp else if (isCompact) 14.dp else 16.dp
         val paddingV = if (isVerySmall) 7.dp else if (isCompact) 9.dp else 13.dp
 
-        val badgeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
-        val timeFont = if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp
+        val badgeFont = (if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp).withoutFontScale(context)
+        val timeFont = (if (isVerySmall) 13.sp else if (isCompact) 15.sp else 18.sp).withoutFontScale(context)
         val statusFont = when {
             // Длинные названия занимают две строки
-            '\n' in statusText -> if (isVerySmall) 12.5.sp else if (isCompact) 15.sp else 19.sp
-            currentStatus == PowerStatus.ON -> if (isVerySmall) 19.sp else if (isCompact) 23.sp else 29.sp
-            else -> if (isVerySmall) 16.sp else if (isCompact) 20.sp else 25.sp
-        }
-        val timerFont = if (isVerySmall) 17.sp else if (isCompact) 20.sp else 26.sp
-        val timerSubFont = if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 11.sp
+            '\n' in statusText -> if (isVerySmall) (if (size.width < 185.dp) 15.5.sp else 18.sp) else if (isCompact) 19.sp else 24.sp
+            currentStatus == PowerStatus.ON -> if (isVerySmall) (if (size.width < 185.dp) 19.sp else 23.sp) else if (isCompact) 23.sp else 29.sp
+            else -> if (isVerySmall) (if (size.width < 185.dp) 17.sp else 21.sp) else if (isCompact) 22.sp else 28.sp
+        }.withoutFontScale(context)
+        val timerFont = (if (isVerySmall) 17.sp else if (isCompact) 20.sp else 26.sp).withoutFontScale(context)
+        val timerSubFont = (if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 11.sp).withoutFontScale(context)
         val timelineHeight = if (isVerySmall) 15.dp else if (isCompact) 18.dp else 22.dp
 
         val spaceStatusTimer = 1.dp
@@ -136,15 +136,15 @@ class PowerWidget : GlanceAppWidget() {
         val cardPadH = if (isVerySmall) 8.dp else if (isCompact) 10.dp else 12.dp
         val cardPadV = if (!showSubtext) (if (isVerySmall) 3.dp else 4.dp) else (if (isVerySmall) 4.dp else 6.dp)
 
-        val cardTimeFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
-        val cardStatusFont = if (isVerySmall) 10.sp else if (isCompact) 11.sp else 12.sp
+        val cardTimeFont = (if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp).withoutFontScale(context)
+        val cardStatusFont = (if (isVerySmall) 10.sp else if (isCompact) 11.sp else 12.sp).withoutFontScale(context)
         val cardClockSize = if (isVerySmall) 11.dp else if (isCompact) 12.5.dp else 14.dp
-        val cardDurationFont = if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp
-        val cardDurationSubFont = if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 10.5.sp
+        val cardDurationFont = (if (isVerySmall) 11.sp else if (isCompact) 12.sp else 13.5.sp).withoutFontScale(context)
+        val cardDurationSubFont = (if (isVerySmall) 8.5.sp else if (isCompact) 9.5.sp else 10.5.sp).withoutFontScale(context)
 
         val buttonHeight = if (isVerySmall) 28.dp else if (isCompact) 33.dp else 39.dp
         val buttonIconSize = if (isVerySmall) 13.dp else if (isCompact) 15.dp else 17.dp
-        val buttonFont = if (isVerySmall) 11.5.sp else if (isCompact) 13.sp else 14.5.sp
+        val buttonFont = (if (isVerySmall) 11.5.sp else if (isCompact) 13.sp else 14.5.sp).withoutFontScale(context)
 
         val cardBgColor = currentStatus.cardColor
 
@@ -249,7 +249,8 @@ class PowerWidget : GlanceAppWidget() {
                             ),
                             maxLines = 1
                         )
-                        Text(
+                        // На маленьком виджете место нужнее названию состояния
+                        if (!isVerySmall || '\n' !in statusText) Text(
                             text = "ДО ЗМІНИ СТАНУ",
                             style = TextStyle(
                                 color = ColorProvider(Color.White.copy(alpha = 0.85f)),
