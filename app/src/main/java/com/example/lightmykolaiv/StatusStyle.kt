@@ -42,7 +42,8 @@ val StatusPeriod.currentTitle: String
 /** Название для виджета, заглавными. Места там мало, поэтому самые частые длинные названия сокращены до одного слова. */
 val StatusPeriod.widgetTitle: String
     get() = when (status) {
-        PowerStatus.OFF -> "ВІДКЛЮЧЕНО"
+        // Додаткове отличается от обычного только более тёмным фоном
+        PowerStatus.OFF, PowerStatus.SURE_OFF -> "ВІДКЛЮЧЕНО"
         PowerStatus.POSSIBLE_OUTAGE -> "МОЖЛИВО"
         else -> currentTitle.uppercase()
     }
