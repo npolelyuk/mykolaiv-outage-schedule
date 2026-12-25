@@ -9,20 +9,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Widgets
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,140 +60,8 @@ class WidgetConfigActivity : ComponentActivity() {
         }
 
         setContent {
-            val isDark = isSystemInDarkTheme()
-            val bg = if (isDark) Color(0xFF13151B) else Color(0xFFF6F7F9)
-            val cardBg = if (isDark) Color(0xFF1E212B) else Color.White
-            val textColor = if (isDark) Color.White else Color(0xFF1F2937)
-            val subtextColor = if (isDark) Color(0xFF9CA3AF) else Color(0xFF6B7280)
-
-            var selectedQueue by remember { mutableStateOf(currentQueue) }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(bg)
-                    .padding(16.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .wrapContentHeight(),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = cardBg),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Widgets,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Text(
-                                text = "Черга для віджета",
-                                modifier = Modifier.weight(1f),
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = textColor
-                            )
-                            IconButton(onClick = { finish() }) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Закрити",
-                                    tint = subtextColor
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = "Оберіть чергу відключень, яка відображатиметься в цьому віджеті:",
-                            fontSize = 13.5.sp,
-                            color = subtextColor,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Сетка 6 очередей (по 2 подгруппы)
-                        val groups = listOf("1", "2", "3", "4", "5", "6")
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            groups.chunked(3).forEach { rowGroups ->
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    rowGroups.forEach { grp ->
-                                        Column(
-                                            modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            listOf("$grp.1", "$grp.2").forEach { qKey ->
-                                                val isSelected = selectedQueue == qKey
-                                                Box(
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .heightIn(min = 42.dp)
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(
-                                                            if (isSelected) MaterialTheme.colorScheme.primary
-                                                            else if (isDark) Color(0xFF282C38)
-                                                            else Color(0xFFEEF1F6)
-                                                        )
-                                                        .clickable {
-                                                            selectedQueue = qKey
-                                                        },
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = qKey,
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (isSelected) Color.White else textColor,
-                                                        fontSize = 14.5.sp
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        Button(
-                            onClick = {
-                                saveAndFinish(selectedQueue)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                            shape = RoundedCornerShape(100.dp)
-                        ) {
-                            Text(
-                                text = "Зберегти (Черга $selectedQueue)",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+            AppMaterialTheme {
+                QueuePicker(currentQueue, onPick = ::saveAndFinish, onDismiss = ::finish)
             }
         }
     }
@@ -216,5 +83,68 @@ class WidgetConfigActivity : ComponentActivity() {
         }
         setResult(Activity.RESULT_OK, resultValue)
         finish()
+    }
+}
+
+/** Небольшое окно с сеткой очередей. Нажатие на очередь сразу её сохраняет, нажатие мимо окна закрывает его. */
+@Composable
+fun QueuePicker(currentQueue: String, onPick: (String) -> Unit, onDismiss: () -> Unit) {
+    val isDark = isSystemInDarkTheme()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(interactionSource = null, indication = null, onClick = onDismiss)
+            .safeDrawingPadding()
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 296.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(if (isDark) Color(0xFF1E212B) else Color.White)
+                // Нажатия между кнопками не должны закрывать окно
+                .pointerInput(Unit) { detectTapGestures {} }
+                .verticalScroll(rememberScrollState())
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Черга для віджета",
+                modifier = Modifier.padding(start = 4.dp, bottom = 4.dp),
+                fontSize = 17.sp.scaledUpTo(1.3f),
+                fontWeight = FontWeight.Bold,
+                color = if (isDark) Color.White else Color(0xFF1F2937)
+            )
+            (1..6).flatMap { listOf("$it.1", "$it.2") }.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    row.forEach { queue ->
+                        val isSelected = queue == currentQueue
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    when {
+                                        isSelected -> AppAccent
+                                        isDark -> Color(0xFF282C38)
+                                        else -> Color(0xFFEEF1F6)
+                                    }
+                                )
+                                .clickable { onPick(queue) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                queue,
+                                fontSize = 16.sp.scaledUpTo(1.3f),
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSelected || !isDark) Color(0xFF1F2937) else Color.White
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
