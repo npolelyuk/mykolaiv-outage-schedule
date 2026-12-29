@@ -101,7 +101,9 @@ private fun formatDuration(duration: Duration): String {
 }
 
 /**
- * [isOutageNow] — обленерго сообщает, что очередь отключена прямо сейчас.
+ * Состояние берём только из графика. Отметку «отключено сейчас» (outage-queue/by-type/3) обленерго
+ * ставит вручную и снимает с опозданием, поэтому менять по ней цвет или название нельзя.
+ *
  * [loadFailed] — последняя загрузка не удалась, показаны сохранённые данные.
  */
 @Composable
@@ -110,7 +112,6 @@ fun StatusCard(
     queue: String,
     now: LocalDateTime,
     lastUpdated: String?,
-    isOutageNow: Boolean,
     loadFailed: Boolean,
     isLoading: Boolean,
     onRetry: () -> Unit
@@ -118,7 +119,7 @@ fun StatusCard(
     val current = overview.current
     val today = now.toLocalDate()
     val color by animateColorAsState(
-        targetValue = if (isOutageNow) PowerStatus.OFF.cardColor else current?.status.cardColor,
+        targetValue = current?.status.cardColor,
         animationSpec = tween(durationMillis = 600),
         label = "statusCardColor"
     )
@@ -157,11 +158,7 @@ fun StatusCard(
 
         // Высота на две строки, чтобы таймер не прыгал при смене состояния
         Box(modifier = Modifier.fillMaxWidth().heightIn(min = 72.dp), contentAlignment = Alignment.CenterStart) {
-            val title = when {
-                isOutageNow -> CURRENT_OUTAGE_TITLE
-                current == null -> "Немає графіка\nна сьогодні"
-                else -> current.currentTitle
-            }
+            val title = current?.currentTitle ?: "Немає графіка\nна сьогодні"
             val isShort = '\n' !in title
             Text(
                 title,
@@ -175,9 +172,6 @@ fun StatusCard(
                 fontWeight = FontWeight.Black,
                 color = Color.White
             )
-        }
-        if (isOutageNow && current != null && current.status != PowerStatus.OFF) {
-            Text("За графіком: ${current.shortTitle}", fontSize = 13.sp, color = Color.White)
         }
 
         if (current != null) {

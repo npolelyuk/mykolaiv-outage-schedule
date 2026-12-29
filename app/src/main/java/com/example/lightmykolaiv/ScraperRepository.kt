@@ -141,10 +141,6 @@ class ScraperRepository(private val context: Context) {
                     runCatching { api.getOutageQueuesByType(2) }.getOrNull()
                 }
 
-                val queuesDeferred = async {
-                    runCatching { api.getOutageQueuesByType(3) }.getOrNull()
-                }
-
                 val gavRaw = gavDeferred.await()
                 val sgavRaw = sgavDeferred.await()
 
@@ -155,12 +151,7 @@ class ScraperRepository(private val context: Context) {
                 val prev = lastLoadedEmergencyOutages
                 val state = EmergencyOutageState(
                     gav = gavRaw?.let { mapOutageQueues(it, isSpecial = false) } ?: prev?.gav.orEmpty(),
-                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty(),
-                    // Без прошлого значения: устаревшее «сейчас» хуже, чем никакого
-                    currentOutageQueues = queuesDeferred.await().orEmpty()
-                        .filter { it.deleted == 0 && it.enabled == 1 }
-                        .map { it.name.trim() }
-                        .toSet()
+                    sgav = sgavRaw?.let { mapOutageQueues(it, isSpecial = true) } ?: prev?.sgav.orEmpty()
                 )
                 lastLoadedEmergencyOutages = state
                 state

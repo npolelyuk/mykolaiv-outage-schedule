@@ -77,9 +77,7 @@ data class EmergencyQueueItem(
 
 data class EmergencyOutageState(
     val gav: List<EmergencyQueueItem> = emptyList(),
-    val sgav: List<EmergencyQueueItem> = emptyList(),
-    /** Очереди графика (например, "1.1"), которые отключены прямо сейчас: «Поточне відключення» на сайте. */
-    val currentOutageQueues: Set<String> = emptySet()
+    val sgav: List<EmergencyQueueItem> = emptyList()
 ) {
     val activeGav: List<EmergencyQueueItem> get() = gav.filter { it.isActive }
     val activeSgav: List<EmergencyQueueItem> get() = sgav.filter { it.isActive }

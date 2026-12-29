@@ -271,8 +271,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (emergency != null) {
                     _emergencyOutages.value = emergency
                     NotificationWorker.checkAndNotifyEmergencyOutages(getApplication(), emergency)
-                } else {
-                    _emergencyOutages.update { it.copy(currentOutageQueues = emptySet()) }
                 }
             }
             _isLoading.value = false
