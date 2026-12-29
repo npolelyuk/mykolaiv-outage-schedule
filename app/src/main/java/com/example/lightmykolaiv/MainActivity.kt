@@ -242,7 +242,6 @@ fun PowerScheduleApp(viewModel: MainViewModel = viewModel()) {
                         queue = queueKey,
                         now = currentTime,
                         lastUpdated = if (schedule.lastUpdated == null) null else lastUpdatedTime,
-                        isOutageNow = queueKey in emergencyOutages.currentOutageQueues,
                         loadFailed = scheduleLoadFailed,
                         isLoading = isLoading,
                         onRetry = { viewModel.refreshSchedule() }

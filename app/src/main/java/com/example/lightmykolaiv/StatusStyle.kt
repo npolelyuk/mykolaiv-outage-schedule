@@ -32,7 +32,7 @@ enum class PowerTransition(val title: String) {
  */
 val StatusPeriod.currentTitle: String
     get() = when (status) {
-        PowerStatus.OFF -> CURRENT_OUTAGE_TITLE
+        PowerStatus.OFF -> "Поточне\nвідключення"
         PowerStatus.SURE_OFF -> "Додаткове\nвідключення"
         PowerStatus.MAYBE -> transition?.title ?: "Заживлення/\nзнеструмлення"
         PowerStatus.POSSIBLE_OUTAGE -> "Відключення\nможливе"
@@ -48,15 +48,13 @@ val StatusPeriod.widgetTitle: String
         else -> currentTitle.uppercase()
     }
 
-/** Название в одну строку для подписей «Далі» и «За графіком» на карточке. */
+/** Название в одну строку для подписи «Далі» на карточке. */
 val StatusPeriod.shortTitle: String
     get() = when (status) {
         PowerStatus.OFF -> "Відключення"
         PowerStatus.MAYBE -> transition?.title ?: status.title
         else -> status.title
     }
-
-const val CURRENT_OUTAGE_TITLE = "Поточне\nвідключення"
 
 /** Цвет на шкале, в легенде и в списках. */
 val PowerStatus.segmentColor: Color
